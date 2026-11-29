@@ -280,3 +280,13 @@
 .received-editor>button.intake-primary{border-color:#176477;background:#176477;color:#fff}
 .intake-table-wrap td{overflow-wrap:anywhere}.intake-table-wrap input,.intake-table-wrap textarea{max-width:100%}
 @media(max-width:750px){.received-fields{grid-template-columns:1fr}.received-actions{align-items:stretch}.received-actions button{flex:1}.intake-page{min-width:0}}
+.intake-paste form label { display: grid; gap: .4rem; }
+.intake-paste textarea { width: 100%; min-height: 12rem; resize: vertical; }
+.intake-paste-actions { display: flex; align-items: center; justify-content: space-between; gap: .8rem; margin-top: .6rem; flex-wrap: wrap; }
+.intake-paste-actions button { display: inline-flex; align-items: center; gap: .45rem; }
+.intake-paste-preview { margin-top: 1rem; }
+.intake-paste-preview ol { max-height: 20rem; overflow: auto; padding-left: 1.6rem; }
+.intake-paste-preview li { margin-bottom: .4rem; }
+.intake-paste-preview details p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.intake-paste-preview dl { display: grid; grid-template-columns: repeat(auto-fit,minmax(11rem,1fr)); gap: .6rem; }
+.intake-paste-preview dd { margin: 0; overflow-wrap: anywhere; }

@@ -1,5 +1,7 @@
 import axiosClient from './axiosClient';
 const base='/procurement/intake';
+export const extractPastedProcurementText=async(id,text,kind,signal)=>
+ (await axiosClient.post(`${base}/${id}/pasted-text-extraction`,{text,kind},{timeout:60000,signal})).data.data;
 export const listIntakes=async()=>(await axiosClient.get(base)).data.data;
 export const createIntake=async(title)=>(await axiosClient.post(base,{title})).data.data;
 export const deleteIntake=async(id,expectedVersion)=>(await axiosClient.delete(`${base}/${id}`,{data:{expectedVersion}})).data.data;
