@@ -34,3 +34,24 @@ test('requisition recovery adds only sourced quantities and keeps manual edits',
  assert.equal(update.items[1].sourceMethod,'text');
  assert.equal(update.items[1].reviewStatus,'needs_review');
 });
+
+test('same pasted source survives a shifted reference and preserves unnumbered repetitions',()=>{
+ const row=(number, description, reference, anchor=number)=>({
+  ...incoming(number,null,description,'2','T'+anchor),supplierPartNumber:reference,
+  sourceEvidence:`PT${'a'.repeat(20)}:T${anchor} Pasted Valve AB-15 2 EA`,
+ });
+ const first=mergePastedQuotation({lines:[],warnings:[],charges:[]},response([
+  row(1,'Valve AB-15',null), row(2,'Valve AB-15',null),
+ ]));
+ const baseline={...first,lines:[
+  {...first.lines[0],description:'Manually edited',reviewStatus:'corrected',reviewConfirmed:true},
+  first.lines[1],
+ ]};
+ const next=mergePastedQuotation(baseline,response([
+  row(1,'Valve','AB-15'), row(2,'Valve','AB-15',3),
+ ]));
+ assert.equal(next.lines.length,2);
+ assert.strictEqual(next.lines[0],baseline.lines[0]);
+ assert.equal(next.lines[1].makerReference,'AB-15');
+ assert.equal(mergePastedQuotation(next,response([row(1,'Valve','AB-15'),row(2,'Valve','AB-15',3)])).lines.length,2);
+});

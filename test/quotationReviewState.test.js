@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeWarnings,canConfirmRow,financialIssues,lineNeedsAttention} from '../src/services/quotationReviewState.js';
+import {activeWarnings,canConfirmRow,financialIssues,lineNeedsAttention,rowValidationErrors} from '../src/services/quotationReviewState.js';
 import {calculateQuotationExpiry} from '../src/services/quotationDateReview.js';
 import {normalizeLocalQuotation} from '../src/services/localQuotationExtraction.js';
 
@@ -49,4 +49,11 @@ test('zero discount and missing unit do not create an arithmetic warning',()=>{
  assert.deepEqual(financialIssues(draft),[]);
  assert.deepEqual(activeWarnings(draft).map(w=>w.code),['MISSING_UOM']);
  valve.uom='Each';assert.deepEqual(activeWarnings(draft),[]);
+});
+
+test('confirmed source-absent unit leaves financial validation active',()=>{
+ const row={description:'Valve',quantity:'2',unitPrice:'10',statedLineTotal:'20',reviewConfirmed:false};
+ assert.deepEqual(rowValidationErrors(row,'USD'),['Unit is missing']);
+ assert.deepEqual(rowValidationErrors({...row,reviewConfirmed:true},'USD'),[]);
+ assert.match(rowValidationErrors({...row,reviewConfirmed:true,statedLineTotal:'25'},'USD')[0],/does not reconcile/);
 });

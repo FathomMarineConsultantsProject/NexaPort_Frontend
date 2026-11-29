@@ -7,40 +7,55 @@ const quoteFields = ['description','quantity','uom','unitPrice','statedLineTotal
 const requestFields = ['description','quantity','uom','makerReference','impaCode','notes'];
 const populated = value => value !== null && value !== undefined && value !== '';
 
+const sourceIdentity = row => row.sourceEvidence?.match(/\bPT[0-9a-f]{20}:T\d+\b/)?.[0];
+const productTokens = value => canonical(value).normalize('NFKC').match(/[\p{L}\p{N}]+/gu) || [];
+const productIdentity = row => [...new Set(productTokens([row.description, row.makerReference].filter(Boolean).join(' ')))].sort().join(' ');
+
 function sameProduct(a,b){
  const description = canonical(a.description);
- const reference = canonical(a.makerReference);
- return Boolean(description && description===canonical(b.description) || reference && reference===canonical(b.makerReference));
+ const reference = productTokens(a.makerReference).join(' ');
+ const otherReference = productTokens(b.makerReference).join(' ');
+ const identity = productIdentity(a);
+ if(reference && otherReference && reference!==otherReference)return false;
+ return Boolean(description && description===canonical(b.description)
+  || reference && reference===otherReference
+  || identity && identity===productIdentity(b));
 }
 
 function mergeRows(existing, incoming, key, fields, locked, newRow){
  const updates = [...existing];
  const used = new Set();
- const sourceIds = new Set();
+ const seen = new Set();
+ const reserved = new Set(incoming.map(sourceIdentity).filter(Boolean));
  for(const row of incoming){
   const id = canonical(row[key]);
   const source = row.sourceEvidence;
-  if(!source || sourceIds.has(source)) continue;
-  sourceIds.add(source);
-  // Repeated products are valid when distinct printed IDs differentiate them.
-  const matches = existing.flatMap((old,index) =>
-   (id && canonical(old[key]) ? canonical(old[key])===id : sameProduct(old,row)) ? [index] : []);
-  if(matches.length>1) continue;
-  if(matches.length===1){
-   const index = matches[0];
-   const old = updates[index];
-   if(used.has(index)||locked(old)||!sameProduct(old,row))continue;
-   used.add(index);
-   const additions = Object.fromEntries(fields.filter(field=>!populated(old[field])&&populated(row[field]))
-    .map(field=>[field,row[field]]));
-   if(Object.keys(additions).length){
-    updates[index]={...old,...additions,sourceEvidence:[old.sourceEvidence,source].filter(Boolean).join(' | ').slice(0,600)};
-   }
+  const identity = sourceIdentity(row);
+  if(!source || seen.has(identity || source)) continue;
+  seen.add(identity || source);
+  let index = identity ? existing.findIndex(old=>sourceIdentity(old)===identity) : -1;
+  if(index<0){
+   const available = (old,i) => {
+    const oldSource = sourceIdentity(old);
+    return !used.has(i) && !reserved.has(oldSource);
+   };
+   if(id) index=existing.findIndex((old,i)=>available(old,i)&&canonical(old[key])===id);
+   if(index<0) index=existing.findIndex((old,i)=>available(old,i)&&!(id&&canonical(old[key]))&&sameProduct(old,row));
+  }
+  if(index<0){
+   updates.push(newRow(row,updates));
    continue;
   }
-  if(id && updates.slice(existing.length).some(old=>canonical(old[key])===id))continue;
-  if(!id && existing.some(old=>sameProduct(old,row)))continue;
-  updates.push(newRow(row,updates));
+  if(used.has(index))continue;
+  used.add(index);
+  const old=updates[index];
+  if(locked(old)||!sameProduct(old,row))continue;
+  const additions=Object.fromEntries(fields.filter(field=>!populated(old[field])&&populated(row[field]))
+   .map(field=>[field,row[field]]));
+  if(Object.keys(additions).length || (identity && !sourceIdentity(old))){
+   const evidence=identity ? [source,old.sourceEvidence] : [old.sourceEvidence,source];
+   updates[index]={...old,...additions,sourceEvidence:[...new Set(evidence.filter(Boolean))].join(' | ').slice(0,600)};
+  }
  }
  return updates;
 }
@@ -72,7 +87,7 @@ export function mergePastedRequisition(baseline,response){
  const details={...baseline.details};
  const fields={clientReference:response.rfqReference?'rfqReference':'requisitionReference',clientCompany:'buyerName',
   documentDate:'quotationDate',requiredDeliveryDate:'deliveryDate',vesselName:'vesselName',imoNumber:'imoNumber',
-  deliveryInstructions:'commercialTerms'};
+  deliveryInstructions:'deliveryInstructions'};
  for(const [key,field] of Object.entries(fields)){
   if(!populated(details[key])&&populated(response[field])&&response.metadataEvidence?.[field]){
    details[key]=response[field];

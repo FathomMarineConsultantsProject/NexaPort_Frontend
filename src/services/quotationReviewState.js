@@ -8,7 +8,7 @@ export function rowValidationErrors(row, defaultCurrency) {
  const discount=money(row.lineDiscount);
  if(!row.description?.trim())errors.push('Description is missing');
  const priced=hasPricing(row);
- if(priced&&!row.uom?.trim())errors.push('Unit is missing');
+ if(priced&&!row.uom?.trim()&&row.reviewConfirmed!==true)errors.push('Unit is missing');
  if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Enter a three-letter currency code');
  if(quantity===null||quantity<=0n||!/^\d+(?:\.\d{1,3})?$/.test(row.quantity||''))errors.push('Quantity must be positive with at most three decimal places');
  if(priced&&price===null)errors.push('Enter a valid unit price');
@@ -51,8 +51,9 @@ export function activeWarnings(draft,supplierName=draft?.supplierName){
    const row=draft.lines?.find(r=>r.sourceOrder===w.sourceOrder);
    return Boolean(row&&rowValidationErrors(row,draft.defaultCurrency).length);
   }
-  if(w.code==='MISSING_UOM')return Boolean(draft.lines?.find(r=>r.sourceOrder===w.sourceOrder&&hasPricing(r)&&!r.uom?.trim()));
+  if(w.code==='MISSING_UOM')return Boolean(draft.lines?.find(r=>r.sourceOrder===w.sourceOrder&&hasPricing(r)&&!r.uom?.trim()&&r.reviewConfirmed!==true));
   if(w.code==='AI_FALLBACK_UNAVAILABLE')return false;
+  if(w.code==='NO_SELECTABLE_TEXT')return !draft.lines?.length;
   if(w.code!=='MISSING_FIELD')return true;
   const label=(w.message||'').toLowerCase();
   if(w.sourceOrder!=null){

@@ -4,9 +4,9 @@ import {extractPastedProcurementText} from '../api/procurementIntakeApi';
 
 const LIMIT=32000;
 const labels={
- supplierName:'Supplier',buyerName:'Buyer',quotationReference:'Quotation reference',rfqReference:'RFQ reference',
+ supplierName:'Supplier',issuerName:'Issuer',buyerName:'Buyer',quotationReference:'Quotation reference',rfqReference:'RFQ reference',
  requisitionReference:'Requisition reference',quotationDate:'Document date',expiryDate:'Expiry',
- deliveryDate:'Delivery date',vesselName:'Vessel',imoNumber:'IMO',currency:'Currency',commercialTerms:'Commercial terms',
+ deliveryDate:'Delivery date',deliveryInstructions:'Delivery instructions',vesselName:'Vessel',imoNumber:'IMO',currency:'Currency',commercialTerms:'Commercial terms',
 };
 
 export default function PasteDocumentText({intakeId,kind,baseline,onApply}){
@@ -73,7 +73,8 @@ export default function PasteDocumentText({intakeId,kind,baseline,onApply}){
     {totals.map(([key,amount])=><div key={key}><dt>{key==='includedTax'?'Included tax':key}</dt><dd>{amount}</dd></div>)}
     {recovered.charges.map((charge,index)=><div key={index}><dt>{charge.kind}</dt><dd>{charge.amount}</dd></div>)}
    </dl>}
-   {!canApply&&<p role="status">{recovered.warnings[0]?.message||'No source-backed fields were found.'}</p>}
+   {recovered.warnings.map(warning=><p key={warning.code} role="status">{warning.message}</p>)}
+   {!canApply&&!recovered.warnings.length&&<p role="status">No source-backed fields were found.</p>}
    {stale&&<p role="status">The draft changed. Extract again before applying these results.</p>}
    {canApply&&<button className="intake-primary" type="button" disabled={stale} onClick={apply}>Apply Recovered Data</button>}
   </div>}

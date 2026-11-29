@@ -1,6 +1,6 @@
 const present = value => value !== null && value !== undefined && String(value).trim() !== '';
 const fields = ['vesselName', 'shipReference', 'deliveryDate', 'supplierQuotationReference', 'rfqReference',
-  'quotationDate', 'expiryDate', 'defaultCurrency', 'commercialTerms', 'buyerName', 'issuerName',
+  'quotationDate', 'expiryDate', 'defaultCurrency', 'commercialTerms', 'buyerName', 'issuerName', 'deliveryInstructions',
   'imoNumber', 'purchaseOrderReference', 'requisitionReference', 'paymentTerms', 'destinationPort'];
 const rowFields = ['description', 'impaCode', 'makerReference', 'quantity', 'uom', 'currency', 'unitPrice', 'statedLineTotal'];
 const referenceLabel = /^(?:quotation|quote)\s+(?:no\.?|number|reference)\b/i;
