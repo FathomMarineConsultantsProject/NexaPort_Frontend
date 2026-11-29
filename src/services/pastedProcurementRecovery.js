@@ -39,7 +39,12 @@ function mergeRows(existing, incoming, key, fields, locked, newRow){
     const oldSource = sourceIdentity(old);
     return !used.has(i) && !reserved.has(oldSource);
    };
-   if(id) index=existing.findIndex((old,i)=>available(old,i)&&canonical(old[key])===id);
+   // Older drafts keep the same cited lines without the source identity prefix.
+   const citedText = identity ? source.slice(identity.length + 1) : source;
+   if(citedText.startsWith('Pasted text ')){
+    index=existing.findIndex((old,i)=>available(old,i)&&!sourceIdentity(old)&&old.sourceEvidence?.includes(citedText));
+   }
+   if(index<0 && id) index=existing.findIndex((old,i)=>available(old,i)&&canonical(old[key])===id);
    if(index<0) index=existing.findIndex((old,i)=>available(old,i)&&!(id&&canonical(old[key]))&&sameProduct(old,row));
   }
   if(index<0){

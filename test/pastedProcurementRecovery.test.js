@@ -55,3 +55,11 @@ test('same pasted source survives a shifted reference and preserves unnumbered r
  assert.equal(next.lines[1].makerReference,'AB-15');
  assert.equal(mergePastedQuotation(next,response([row(1,'Valve','AB-15'),row(2,'Valve','AB-15',3)])).lines.length,2);
 });
+
+test('a locked row saved before source identities were added is matched by its citation',()=>{
+ const row={description:'Manually edited',sourceOrder:1,reviewConfirmed:true,sourceEvidence:'Pasted text T8: Valve AB-15 2 EA'};
+ const proposal={...incoming(1,null,'Valve','2','T8'),supplierPartNumber:'AB-15',
+  sourceEvidence:`PT${'c'.repeat(20)}:T8 ${row.sourceEvidence}`};
+ const next=mergePastedQuotation({lines:[row],warnings:[],charges:[]},response([proposal]));
+ assert.deepEqual(next.lines,[row]);
+});
