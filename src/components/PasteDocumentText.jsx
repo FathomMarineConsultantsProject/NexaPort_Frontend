@@ -5,7 +5,7 @@ import {extractPastedProcurementText} from '../api/procurementIntakeApi';
 const LIMIT=32000;
 const labels={
  supplierName:'Supplier',issuerName:'Issuer',buyerName:'Buyer',quotationReference:'Quotation reference',rfqReference:'RFQ reference',
- requisitionReference:'Requisition reference',quotationDate:'Document date',expiryDate:'Expiry',
+ requisitionReference:'Requisition reference',title:'Title',quotationDate:'Document date',expiryDate:'Expiry',
  deliveryDate:'Delivery date',deliveryInstructions:'Delivery instructions',vesselName:'Vessel',imoNumber:'IMO',currency:'Currency',commercialTerms:'Commercial terms',
 };
 

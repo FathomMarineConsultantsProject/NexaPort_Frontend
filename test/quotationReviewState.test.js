@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeWarnings,canConfirmRow,financialIssues,lineNeedsAttention,rowValidationErrors} from '../src/services/quotationReviewState.js';
+import {activeWarnings,calculatedLineTotal,confirmCalculatedQuotation,canConfirmRow,financialIssues,lineNeedsAttention,rowValidationErrors} from '../src/services/quotationReviewState.js';
 import {calculateQuotationExpiry} from '../src/services/quotationDateReview.js';
 import {normalizeLocalQuotation} from '../src/services/localQuotationExtraction.js';
 
@@ -64,4 +64,16 @@ test('a pasted per-unit price can be confirmed without inventing a printed exten
  assert.ok(rowValidationErrors({...product,quantity:''},'USD').some(error=>error.startsWith('Quantity must')));
  assert.ok(rowValidationErrors({...product,statedLineTotal:'5'},'USD').some(error=>error.includes('does not reconcile')));
  assert.ok(rowValidationErrors({...product,sourceEvidence:'Uploaded table'},'USD').includes('Enter the printed line total'));
+});
+
+test('direct quoted line calculations confirm automatically and recalculate, while printed values stay separate',()=>{
+ const product={...row(),sourceEvidence:'Manual quotation product',statedLineTotal:null,lineDiscount:'1.50'};
+ const initial={lines:[product],warnings:[],defaultCurrency:'USD'};
+ assert.equal(calculatedLineTotal(product),'18.5000');
+ assert.equal(calculatedLineTotal({...product,quantity:'3'}),'28.5000');
+ assert.equal(confirmCalculatedQuotation(initial).lines[0].reviewConfirmed,true);
+ assert.equal(confirmCalculatedQuotation(initial).lines[0].statedLineTotal,null);
+ assert.equal(confirmCalculatedQuotation({...initial,lines:[{...product,statedLineTotal:'15'}]}).lines[0].reviewConfirmed,false);
+ assert.equal(confirmCalculatedQuotation({...initial,warnings:[{sourceOrder:1,code:'PRODUCT_EVIDENCE_REVIEW'}]}).lines[0].reviewConfirmed,false);
+ assert.ok(rowValidationErrors({...product,lineDiscount:'21'},'USD').includes('Discount exceeds the line price'));
 });

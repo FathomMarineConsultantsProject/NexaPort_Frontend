@@ -88,6 +88,9 @@ function MatchItemSelector({line,items,value,onChange,disabled}) {
 const excludedOffer=match=>match.reviewed&&match.status==='uncertain'&&match.reason==='Excluded from purchasing selection';
 const unmatchedOffer=match=>match.status==='extra'&&!match.reviewed&&match.method==='review'&&match.reason!=='Supplier identified an unsolicited offer';
 const requiresReview=match=>needsMatchReview(match)&&!excludedOffer(match);
+const clarificationLabels={actuation:'single- or double-acting configuration',normalState:'normally open or normally closed configuration',ladderType:'ladder type',valveFunction:'valve function'};
+const offerClarifications=(match,itemId)=>match.candidates?.find(candidate=>candidate.itemId===itemId)?.diagnostics?.specification?.missingCritical
+ ||(itemId===match.suggestedItemId?match.diagnostics?.missingCritical:[])||[];
 const fullCoverage=preview=>Boolean(preview?.allocations.length)&&preview.allocations.every(a=>a.status==='covered');
 const confirmConflict=(match,itemId)=>match.candidates?.find(c=>c.itemId===itemId)?.conflict
  ||(match.status==='conflict'&&(match.requisitionItemId||match.suggestedItemId)===itemId);
@@ -176,7 +179,7 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
     if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};
     return requestKeyRef.current.key;
    },onProgress:value=>{stage=value;setProgress(value)}},analysisApi);
-   setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setOpen(true);
+   setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setAssignmentDrafts({});setOpen(true);
    const keepStrategy=Boolean((inlineEdit||nextDirty.length)&&strategy);
    const supplierId=keepStrategy&&strategy==='single'?selectedChoice?.quoteId:!keepStrategy?selectedSupplierId:null;
    const choice=keepStrategy&&strategy==='split'?result.preview.strategies?.split:
@@ -204,11 +207,17 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
  const analyze=()=>refreshComparison();
  const reviewOffer=(match,change,commercial=null)=>refreshComparison({lineId:match?.quotationLineId,match,change,commercial});
  const editMatch=(lineId,change)=>{if(busyRef.current)return;setNotice('');setSaveError('');setMatches(old=>old.map(m=>m.quotationLineId===lineId?{...m,...change,reviewed:true,method:'manual'}:m));setDirtyIds(old=>old.includes(lineId)?old:[...old,lineId]);setPreview(null)};
- const choose=(match,itemId)=>{
+ const [assignmentDrafts,setAssignmentDrafts]=useState({});
+ const choose=(match,itemId,clarified=false)=>{
+  setAssignmentDrafts(current=>({...current,[match.quotationLineId]:itemId||null}));
   if(itemId===match.requisitionItemId&&['matched','alternative'].includes(match.status))return;
-  if(itemId&&(confirmConflict(match,itemId)||match.purchasingBlocker)){setSaveError('Resolve the specification warning in Compare items yourself before confirming this offer.');return;}
+  if(itemId&&(confirmConflict(match,itemId)||(match.purchasingBlocker&&itemId===match.requisitionItemId)))return;
+  if(itemId&&assignedItemsForOffer(matches,match).has(itemId))return;
+  const missing=itemId?offerClarifications(match,itemId):[];
+  if(missing.includes('commercial unit or pack conversion')||missing.length&&!clarified)return;
   const alternative=match.status==='alternative'||lineBy.get(match.quotationLineId)?.is_alternative===true;
-  editMatch(match.quotationLineId,{requisitionItemId:itemId||null,status:alternative?'alternative':itemId?'matched':'uncertain',reason:itemId?'Manual item correction':'Manual match cleared'});
+  editMatch(match.quotationLineId,{requisitionItemId:itemId||null,status:alternative?'alternative':itemId?'matched':'uncertain',
+   reason:itemId?(missing.length?'Confirmed '+missing.join(', '):'Manual item correction'):'Manual match cleared'});
  };
  const continueTest=async()=>{if(!procurementTestMode||!data||!preview)return;setBusy(true);setError('');try{if(!(await getComparisonTestMode(requisitionId)).enabled)throw Error('Local test mode requires NEXAPORT_PROCUREMENT_TEST_MODE=1 and local PostgreSQL on the backend.');saveTestDraft(requisitionId,{data,matches,preview,currency});setNotice('TEST / INCOMPLETE draft saved locally. Continue to the test preview below.');onSaved?.();setTimeout(()=>document.querySelector('#test-mode-preview')?.scrollIntoView({behavior:'smooth'}),0);}catch(e){setError(err(e))}finally{setBusy(false)}};
  const calculate=async next=>{setBusy(true);setError('');setSaveError('');try{const value=await previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:next});setPreview(value);return value}catch(e){setSaveError(err(e));return null}finally{setBusy(false)}};
@@ -272,21 +281,32 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
    {dirtyIds.length>0&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Confirm all valid assignments and continue</button>}
    {!dirtyIds.length&&preferredSupplier&&(preferredComplete||!reviewCount)&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Continue with {preferredSupplier.supplier_name}</button>}
   </div>
-  {unresolvedOnly&&!reviewCount?<p>{preferredSupplier&&!showAllSuppliers?'No offers need review for '+preferredSupplier.supplier_name+'.':'All offers are matched, alternatives, or confirmed extras.'}</p>:
+  {unresolvedOnly&&!reviewCount&&!dirtyIds.length?<p>{preferredSupplier&&!showAllSuppliers?'No offers need review for '+preferredSupplier.supplier_name+'.':'All offers are matched, alternatives, or confirmed extras.'}</p>:
    <div className="intake-table-wrap"><table><thead><tr><th>Supplier offer</th><th>State</th><th>Original item</th><th>Evidence and suggestions</th></tr></thead>
-    <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsManualEntry(m)).map(m=>{
+    <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsManualEntry(m)||dirtyIds.includes(m.quotationLineId)).map(m=>{
      const l=lineBy.get(m.quotationLineId),assigned=assignedItemsForOffer(matches,m);
-     const available=availableMatchItems(data.items,assigned,m.requisitionItemId);
+     const selected=Object.hasOwn(assignmentDrafts,m.quotationLineId)?assignmentDrafts[m.quotationLineId]:m.requisitionItemId;
+     const suggestion=itemBy.get(m.suggestedItemId);
+     const identifier=m.candidates?.find(candidate=>candidate.itemId===m.suggestedItemId)?.diagnostics?.identifier;
+     const suggestedAvailable=Boolean(suggestion&&!assigned.has(suggestion.id)&&(identifier?.maker||identifier?.impa||identifier?.number||identifier?.model));
+     const target=selected||m.suggestedItemId;
+     const missing=target?offerClarifications(m,target):[];
+     const unitDifference=missing.includes('commercial unit or pack conversion');
+     const conflicting=target&&(confirmConflict(m,target)||(m.purchasingBlocker&&target===m.requisitionItemId));
+     const available=availableMatchItems(data.items,assigned,selected);
      return <tr key={m.quotationLineId}>
       <td>{l?.supplier_name}: {l?.description}<small>{l?.quantity} {l?.uom}</small></td>
-      <td>{statusLabel(m)}</td>
-      <td>{(unmatchedOffer(m)||m.status==='uncertain')&&<small>Could not match product automatically. Select original product below.</small>}{(m.status==='conflict'||m.purchasingBlocker)&&<small>Check technical specifications before confirming this offer.</small>}<MatchItemSelector line={l} items={available} value={m.requisitionItemId} disabled={busy} onChange={value=>choose(m,value)}/>
-       {m.requisitionItemId&&<select aria-label={'Offer type '+l?.description} value={m.status} disabled={busy} onChange={e=>editMatch(m.quotationLineId,{status:e.target.value,reason:'Manual offer classification'})}>
-        <option value="matched" disabled={assigned.has(m.requisitionItemId)}>Quoted item</option><option value="alternative">Alternative</option>
-       </select>}
-       {needsManualEntry(m)&&offerEditor(m,itemBy.get(m.requisitionItemId||m.suggestedItemId))}{m.requisitionItemId&&<button type="button" disabled={busy} onClick={()=>choose(m,null)}>Clear assignment</button>}
+      <td>{dirtyIds.includes(m.quotationLineId)?'Ready to save':statusLabel(m)}</td>
+      <td><MatchItemSelector line={l} items={available} value={selected} disabled={busy} onChange={value=>choose(m,value)}/>
+       {selected&&<button type="button" disabled={busy} onClick={()=>choose(m,null)}>Clear assignment</button>}
       </td>
-      <td><small>{m.reason}; score {m.score}/100</small>{m.status!=='matched'&&m.candidates?.length>0&&<small>Suggestions: {m.candidates.map(c=>(itemBy.get(c.itemId)?.clientItemNumber||'')+' '+(itemBy.get(c.itemId)?.description||'')+' ('+(c.reason||c.score)+')').join(', ')}</small>}</td>
+      <td>{suggestion&&<small>Suggested: {suggestion.clientItemNumber} · {suggestion.description}</small>}
+       {suggestedAvailable&&!selected&&!missing.length&&!conflicting&&<button type="button" onClick={()=>choose(m,suggestion.id)} disabled={busy}>Use suggested item</button>}
+       {conflicting?<small>Check technical specifications. Choose a compatible product or correct the supplier quotation.</small>:
+        unitDifference?<small>Confirm the supplier’s unit or pack size. Quote: {l?.uom||'missing'}. RFQ: {itemBy.get(target)?.uom||'missing'}. Correct the quotation before purchasing.</small>:
+        missing.length>0?<label><input type="checkbox" disabled={busy||!selected&&!suggestedAvailable} checked={Boolean(selected&&m.requisitionItemId===selected&&m.reviewed)} onChange={event=>choose(m,event.target.checked?target:null,event.target.checked)}/> I verified {missing.map(key=>clarificationLabels[key]||key).join(', ')}</label>:
+        !suggestion&&<small>Could not match product automatically. Select the original product.</small>}
+      </td>
      </tr>;
     })}</tbody>
    </table></div>}

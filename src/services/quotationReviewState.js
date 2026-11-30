@@ -2,6 +2,25 @@ export const money=x=>{const s=String(x??'');if(!/^\d+(?:\.\d{1,4})?$/.test(s))r
 export const fmt=x=>`${x/10000n}.${String(x%10000n).padStart(4,'0')}`;
 const hasPricing=r=>Boolean(r.unitPrice||r.statedLineTotal||(r.lineDiscount&&money(r.lineDiscount)!==0n));
 export const lineNeedsAttention=(row,currency)=>row.reviewStatus==='needs_review'||row.reviewConfirmed===false||!canConfirmRow(row,currency);
+
+const directPriceSource=row=>row.sourceEvidence==='Manual quotation product'||/^PT[0-9a-f]{20}:T\d+\b/.test(row.sourceEvidence||'');
+export function calculatedLineTotal(row){
+ const quantity=money(row.quantity),price=money(row.unitPrice),discount=money(row.lineDiscount||'0');
+ if(quantity===null||quantity<=0n||price===null||discount===null)return null;
+ const net=(quantity*price+5000n)/10000n-discount;
+ return net<0n?null:fmt(net);
+}
+export function confirmCalculatedQuotation(draft){
+ if(!draft)return draft;
+ let changed=false;
+ const lines=draft.lines.map(row=>{
+  if(row.reviewConfirmed===true||!directPriceSource(row)||row.statedLineTotal||calculatedLineTotal(row)===null||
+     !canConfirmRow(row,draft.defaultCurrency)||draft.warnings?.some(w=>w.sourceOrder===row.sourceOrder&&!['MISSING_FIELD','LINE_REVIEW'].includes(w.code)))return row;
+  changed=true;
+  return {...row,reviewStatus:'validated',reviewConfirmed:true};
+ });
+ return changed?{...draft,lines}:draft;
+}
 export function rowValidationErrors(row, defaultCurrency) {
  const errors=[];
  const quantity=money(row.quantity), price=money(row.unitPrice), total=money(row.statedLineTotal);
@@ -13,13 +32,13 @@ export function rowValidationErrors(row, defaultCurrency) {
  if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Enter a three-letter currency code');
  if(quantity===null||quantity<=0n||!/^\d+(?:\.\d{1,3})?$/.test(row.quantity||''))errors.push('Quantity must be positive with at most three decimal places');
  if(priced&&price===null)errors.push('Enter a valid unit price');
- const unprintedText=/^PT[0-9a-f]{20}:T\d+\b/.test(row.sourceEvidence||'');
+ const unprintedText=directPriceSource(row);
  if(priced&&total===null&&(!(manuallyEntered||unprintedText)||Boolean(row.statedLineTotal)))errors.push('Enter the printed line total');
  if(row.lineDiscount && discount===null)errors.push('Enter a valid discount');
- if(quantity!==null&&price!==null&&total!==null){
+ if(quantity!==null&&price!==null){
   const gross=(quantity*price+5000n)/10000n;
   if((discount||0n)>gross)errors.push('Discount exceeds the line price');
-  else {
+  else if(total!==null){
    const calculated=gross-(discount||0n);
    const difference=calculated>total?calculated-total:total-calculated;
    if(difference>(quantity*50n+5000n)/10000n)errors.push('Printed line total does not reconcile with quantity, price and discount');
@@ -47,7 +66,7 @@ export function financialIssues(draft){
 export function activeWarnings(draft,supplierName=draft?.supplierName){
  if(!draft)return [];
  return (draft.warnings||[]).filter(w=>{
-  if(w.code==='MISSING_TOTAL')return !draft.printedTotals?.total&&!draft.statedTotals?.[draft.defaultCurrency];
+  if(w.code==='MISSING_TOTAL')return !draft.sourceKind&&!draft.printedTotals?.total&&!draft.statedTotals?.[draft.defaultCurrency];
   if(w.code==='FINANCIAL_REVIEW')return financialIssues(draft).length>0;
   if(w.code==='LINE_REVIEW'&&w.sourceOrder!=null){
    const row=draft.lines?.find(r=>r.sourceOrder===w.sourceOrder);
@@ -55,7 +74,7 @@ export function activeWarnings(draft,supplierName=draft?.supplierName){
   }
   if(w.code==='MISSING_UOM')return Boolean(draft.lines?.find(r=>r.sourceOrder===w.sourceOrder&&hasPricing(r)&&!r.uom?.trim()&&r.reviewConfirmed!==true));
   if(['AI_FALLBACK_UNAVAILABLE','PASTE_EMAIL_CONTENTS','PASTE_RECOVERY_PARTIAL','PASTE_RECOVERY_UNAVAILABLE'].includes(w.code))return false;
-  if(w.code==='NO_SELECTABLE_TEXT')return !draft.lines?.length;
+  if(['NO_SELECTABLE_TEXT','NO_QUOTATION_LINES'].includes(w.code))return !draft.lines?.length;
   if(w.code!=='MISSING_FIELD')return true;
   const label=(w.message||'').toLowerCase();
   if(w.sourceOrder!=null){

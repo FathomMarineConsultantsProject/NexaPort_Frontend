@@ -90,7 +90,7 @@ export function requisitionNeedsPaste(pending){
 
 export function mergePastedRequisition(baseline,response){
  const details={...baseline.details};
- const fields={clientReference:response.rfqReference?'rfqReference':'requisitionReference',clientCompany:'buyerName',
+ const fields={clientReference:response.rfqReference?'rfqReference':'requisitionReference',clientCompany:'buyerName',title:'title',
   documentDate:'quotationDate',requiredDeliveryDate:'deliveryDate',vesselName:'vesselName',imoNumber:'imoNumber',
   deliveryInstructions:'deliveryInstructions'};
  for(const [key,field] of Object.entries(fields)){

@@ -9,6 +9,14 @@ export function extractRequisition(document){
   const full=blocks.map(b=>b.text).join('\n');
   const field=(pattern)=>clean(full.match(pattern)?.[1]||'').replace(/^[|:;\s]+/,'')||null;
   const details={clientReference:field(/Request For Quote No\.\s*\n?\s*([0-9]+-[0-9]+)/i)||field(/(?:RFQ reference|Client RFQ No\.?)\s*[|:]?\s*([A-Z]{2,6}-\d+)/i),documentDate:field(/\b(\d{1,2} [A-Za-z]{3} 20\d{2})\b/),clientCompany:field(/\b(CSL Australia)\b/i)||field(/(?:Client company|Buyer)\s*[|:]?\s*([^\n|]+)/i),vesselName:field(/Vessel Name\s+([^\n]+)/i),imoNumber:field(/IMO Number\s+(\d{7})/i),flag:field(/Flag State\s+([^\n]+)/i),title:field(/Order Title\s+(.+?)\s+Priority\s+/i),priority:field(/\bPriority\s+(Low|Normal|Urgent)\b/i),deliveryPort:field(/Expected Port of Delivery\s+([^\n]+)/i),requiredDeliveryDate:field(/Date Delivery Required By\s+(\d{1,2} [A-Za-z]{3} 20\d{2})/i),deliveryInstructions:null};
+  const labelled=pattern=>field(new RegExp('(?:^|[\\n|;])\\s*(?:'+pattern+')\\s*[:#|]\\s*([^\\n|;]+)','i'));
+  const reference=labelled('request for quot(?:e|ation)(?: no\\.?| number)?|client rfq(?: no\\.?)?|rfq(?: reference| number| no\\.?)?|(?:purchase )?requisition(?: reference| number| no\\.?)?');
+  const registrations=[...full.matchAll(/\b(?:ACN|ABN|VAT(?: ID)?|Tax (?:ID|number)|Company registration(?: number)?)\s*[:#]?\s*([A-Z]{0,3}\d(?:[ .-]?\d){5,15})/gi)]
+    .map(match=>match[1].replace(/\W/g,'').toUpperCase());
+  details.clientReference=[reference,details.clientReference].find(value=>value&&!/\b(?:ACN|ABN|VAT|tax id|company registration)\b/i.test(value)&&!registrations.includes(value.replace(/\W/g,'').toUpperCase()))||null;
+  details.clientCompany=labelled('client(?: company)?|buyer|purchaser|customer(?: name)?|bill to|requested by company')||details.clientCompany;
+  details.vesselName=labelled('vessel(?: name)?|m/v')||details.vesselName;
+  details.title=labelled('(?:order|rfq|requisition|request) title|order subject|title')||details.title;
   const warnings=[];
   if(details.documentDate&&details.requiredDeliveryDate&&Date.parse(details.requiredDeliveryDate)<Date.parse(details.documentDate))warnings.push(warning('DELIVERY_BEFORE_DOCUMENT','Required delivery date precedes document date'));
   const items=[];let component=null,current=null,sourceOrder=0,inNotes=false;
