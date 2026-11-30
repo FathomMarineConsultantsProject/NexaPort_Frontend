@@ -12,3 +12,37 @@ export function addQuotationRow(draft,manual=Boolean(draft.sourceKind)){
  const row=emptyQuotationRow(Math.max(0,...draft.lines.map(row=>row.sourceOrder))+1,manual);
  return {...draft,lines:[...draft.lines,row]};
 }
+
+const identifier=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]/g,'');
+const description=value=>String(value??'').normalize('NFKC').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
+export function suggestQuotationRfqItem(offer,items){
+ const matches=(value,predicate)=>value?items.filter(predicate):[];
+ const refs=item=>[item.makerReference,item.manufacturerReference,item.partNumber,item.impaCode].map(identifier);
+ const offered=identifier(offer.makerReference||offer.supplierPartNumber),old=identifier(offer.replacesMakerReference||offer.replacesSupplierPartNumber);
+ const reference=String(offer.clientItemNumber||'');
+ const tiers=[
+  [matches(reference,item=>String(item.clientItemNumber)===reference),'item number'],
+  [matches(offered,item=>refs(item).includes(offered)),'offered reference'],
+  [matches(old,item=>refs(item).includes(old)),'original reference'],
+  [matches(description(offer.description),item=>description(item.description)===description(offer.description)),'description'],
+ ];
+ const [candidates,basis]=tiers.find(([candidates])=>candidates.length)||[[]];
+ return candidates.length===1?{item:candidates[0],basis}:null;
+}
+
+export const replacesRequestedPart=(offer,item)=>Boolean(item&&identifier(offer.replacesMakerReference||offer.replacesSupplierPartNumber)&&
+ identifier(offer.replacesMakerReference||offer.replacesSupplierPartNumber)===identifier(item.makerReference||item.manufacturerReference||item.partNumber));
+
+export function confirmedEmailOffer(draft,item,copyQuantity=false){
+ const offer=draft.unlinkedOffer;
+ if(!offer?.supplierPartNumber||!offer.sourceEvidence)return draft;
+ if(draft.lines.some(row=>row.sourceEvidence?.split(' ')[0]===offer.sourceEvidence.split(' ')[0]))return {...draft,unlinkedOffer:null};
+ const evidence=[offer.sourceEvidence,item&&'Product identified from RFQ item '+item.clientItemNumber,
+  copyQuantity&&item&&'Quantity confirmed from RFQ item '+item.clientItemNumber].filter(Boolean).join(' | ').slice(0,600);
+ const row=emptyQuotationRow(Math.max(0,...draft.lines.map(entry=>entry.sourceOrder))+1);
+ return {...draft,unlinkedOffer:null,lines:[...draft.lines,{...row,description:item?.description||'',
+  makerReference:offer.supplierPartNumber,replacesMakerReference:offer.replacesSupplierPartNumber,isAlternative:replacesRequestedPart(offer,item),
+  clientItemNumber:item?String(item.clientItemNumber):null,quantity:offer.quantity??(copyQuantity&&item?String(item.quantity):null),
+  uom:offer.unit||null,unitPrice:offer.unitPrice,currency:offer.currency,sourceEvidence:evidence,
+  sourceCells:offer.sourceCells||[],sourcePage:offer.sourcePage||null}]};
+}

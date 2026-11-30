@@ -99,7 +99,9 @@ export function mergePastedQuotation(baseline, response){
   (row,previous)=>({...row,sourceOrder:Math.max(0,...previous.map(r=>r.sourceOrder))+1,sourcePage:null,
    reviewConfirmed:false,reviewStatus:'needs_review'}));
  const warnings=lines.length?baseline.warnings.filter(w=>w.code!=='NO_QUOTATION_LINES'):baseline.warnings;
- return {...fields,lines,warnings,supportsExtractedDetails:baseline.supportsExtractedDetails||candidate.supportsExtractedDetails};
+ const unlinkedOffer=candidate.unlinkedOffer||baseline.unlinkedOffer||null;
+ const linked=unlinkedOffer&&lines.some(row=>canonical(row.makerReference)===canonical(unlinkedOffer.supplierPartNumber));
+ return {...fields,lines,warnings,unlinkedOffer:linked?null:unlinkedOffer,supportsExtractedDetails:baseline.supportsExtractedDetails||candidate.supportsExtractedDetails};
 }
 
 export function requisitionNeedsPaste(pending){

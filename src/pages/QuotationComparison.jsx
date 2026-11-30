@@ -157,13 +157,19 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
  const [showAllSuppliers,setShowAllSuppliers]=useState(false);
  const requestKeyRef=useRef(null),saveKeyRef=useRef(null),busyRef=useRef(false);
  useEffect(()=>{let active=true;getComparison(requisitionId).then(value=>{if(!active)return;if(!value.comparison){if(value.hasSavedComparison)setError('Saved comparison is stale because the requisition, matches, or supplier quotation changed. Review and save a new comparison.');setData(value);setMatches(value.matches||[]);setOpen(true);return}setData(value);setMatches(value.matches);setCurrency(value.comparison.target_currency);setRates(value.comparison.fx_snapshot_json||[]);setOverrides(Object.fromEntries((value.comparison.allocation_json||[]).filter(row=>row.selectedLineId).map(row=>[row.itemId,row.selectedLineId])));setOpen(true)}).catch(e=>{if(active)setError(err(e))});return()=>{active=false}},[requisitionId]);
- const refreshComparison=async inlineEdit=>{
+ const refreshComparison=async (inlineEdit,acceptSuggestions=false)=>{
   if(busyRef.current)return;
   busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');
   let stage='Analysis';
   const reviewOnly=inlineEdit&&!inlineEdit.commercial;
-  const nextMatches=reviewOnly?matches.map(m=>m.quotationLineId===inlineEdit.lineId?{...m,...inlineEdit.change,method:'manual',reviewed:true}:m):matches;
-  const nextDirty=reviewOnly?[...new Set([...dirtyIds,inlineEdit.lineId])]:dirtyIds;
+  const batch=acceptSuggestions?bulkSuggestions:new Map();
+  const nextMatches=matches.map(match=>{
+   const suggested=batch.get(match.quotationLineId);
+   const change=reviewOnly&&match.quotationLineId===inlineEdit.lineId?inlineEdit.change:
+    suggested?{requisitionItemId:suggested,status:'matched',reason:'Confirmed suggested item in batch review'}:null;
+   return change?{...match,...change,method:'manual',reviewed:true}:match;
+  });
+  const nextDirty=[...new Set([...dirtyIds,...batch.keys(),...(reviewOnly?[inlineEdit.lineId]:[])])];
   if(reviewOnly){setMatches(nextMatches);setDirtyIds(nextDirty)}
   try{
    let previous=data?{data,matches:nextMatches}:null,reviewDirty=nextDirty,savedOverrides=overrides;
@@ -175,13 +181,14 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
     savedOverrides=Object.fromEntries(Object.entries(overrides).map(([item,line])=>[item,lineMap.get(line)]).filter(([,line])=>line));
     previous=null;reviewDirty=[];
    }
-   const result=await analyzeQuotationComparison({requisitionId,currency,previous,dirtyIds:reviewDirty,overrides:savedOverrides,requestKeyFor:fingerprint=>{
+   const keepStrategy=Boolean((inlineEdit||nextDirty.length)&&strategy);
+   const supplierId=keepStrategy&&strategy==='single'?selectedChoice?.quoteId:!keepStrategy?selectedSupplierId:null;
+   const selection=keepStrategy&&strategy==='split'?{strategy:'split'}:supplierId?{strategy:'single',quoteId:supplierId}:null;
+   const result=await analyzeQuotationComparison({requisitionId,currency,previous,dirtyIds:reviewDirty,overrides:savedOverrides,selection,requestKeyFor:fingerprint=>{
     if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};
     return requestKeyRef.current.key;
    },onProgress:value=>{stage=value;setProgress(value)}},analysisApi);
    setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setAssignmentDrafts({});setOpen(true);
-   const keepStrategy=Boolean((inlineEdit||nextDirty.length)&&strategy);
-   const supplierId=keepStrategy&&strategy==='single'?selectedChoice?.quoteId:!keepStrategy?selectedSupplierId:null;
    const choice=keepStrategy&&strategy==='split'?result.preview.strategies?.split:
     supplierId?result.preview.strategies?.single?.find(row=>row.quoteId===supplierId):null;
    setStrategy(keepStrategy?strategy:'');setSelectedChoice(null);
@@ -242,6 +249,25 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
  const preferredSupplier=data?.quotes.find(quote=>quote.quote_id===selectedSupplierId);
  const needsManualEntry=match=>requiresReview(match)||unmatchedOffer(match)||ignored(match);
  const scopedMatches=reviewMatches(matches,lineBy,selectedSupplierId,showAllSuppliers);
+ const suggestionCounts=new Map();
+ const eligibleSuggestions=scopedMatches.filter(match=>{
+  const id=match.suggestedItemId,line=lineBy.get(match.quotationLineId);
+  const candidate=match.candidates?.find(value=>value.itemId===id);
+  const identifier=candidate?.diagnostics?.identifier;
+  const runner=match.candidates?.find(value=>value.itemId!==id&&!value.conflict);
+  const competing=runner&&candidate?.rawScore-runner.rawScore<(candidate?.diagnostics?.tokenSimilarity===undefined?18:12);
+  if(!requiresReview(match)||!id||Object.hasOwn(assignmentDrafts,match.quotationLineId)||dirtyIds.includes(match.quotationLineId)||
+     match.purchasingBlocker||match.status==='conflict'||line?.is_alternative||confirmConflict(match,id)||competing||
+     /multiple plausible|multiple supplier lines/i.test(match.reason||'')||candidate?.corroborated===false||
+     offerClarifications(match,id).length||assignedItemsForOffer(matches,match).has(id)||
+     !(identifier?.maker||identifier?.impa||identifier?.model||identifier?.number))return false;
+  const key=match.quotationRevisionId+':'+id;
+  suggestionCounts.set(key,(suggestionCounts.get(key)||0)+1);
+  return true;
+ });
+ const bulkSuggestions=new Map(eligibleSuggestions
+  .filter(match=>suggestionCounts.get(match.quotationRevisionId+':'+match.suggestedItemId)===1)
+  .map(match=>[match.quotationLineId,match.suggestedItemId]));
  const reviewCount=scopedMatches.filter(needsManualEntry).length;
  const preferredComplete=preview?.strategies?.single?.some(row=>row.quoteId===selectedSupplierId&&row.available);
  const savedAllocation=data?.comparison?.allocation_json||[],savedSupplierNames=[...new Set(savedAllocation.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))];
@@ -278,14 +304,14 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
   <div className="comparison-review-controls">
    {preferredSupplier&&<label><input type="checkbox" checked={showAllSuppliers} onChange={e=>setShowAllSuppliers(e.target.checked)}/> Show all suppliers</label>}
    <label><input type="checkbox" checked={!unresolvedOnly} onChange={e=>setUnresolvedOnly(!e.target.checked)}/> Show all offers</label>
-   {dirtyIds.length>0&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Confirm all valid assignments and continue</button>}
+   {(dirtyIds.length>0||bulkSuggestions.size>0)&&<button type="button" className="intake-primary" disabled={busy} onClick={()=>refreshComparison(null,true)}>Confirm all valid assignments and continue</button>}
    {!dirtyIds.length&&preferredSupplier&&(preferredComplete||!reviewCount)&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Continue with {preferredSupplier.supplier_name}</button>}
   </div>
   {unresolvedOnly&&!reviewCount&&!dirtyIds.length?<p>{preferredSupplier&&!showAllSuppliers?'No offers need review for '+preferredSupplier.supplier_name+'.':'All offers are matched, alternatives, or confirmed extras.'}</p>:
    <div className="intake-table-wrap"><table><thead><tr><th>Supplier offer</th><th>State</th><th>Original item</th><th>Evidence and suggestions</th></tr></thead>
     <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsManualEntry(m)||dirtyIds.includes(m.quotationLineId)).map(m=>{
      const l=lineBy.get(m.quotationLineId),assigned=assignedItemsForOffer(matches,m);
-     const selected=Object.hasOwn(assignmentDrafts,m.quotationLineId)?assignmentDrafts[m.quotationLineId]:m.requisitionItemId;
+     const selected=Object.hasOwn(assignmentDrafts,m.quotationLineId)?assignmentDrafts[m.quotationLineId]:m.requisitionItemId||bulkSuggestions.get(m.quotationLineId);
      const suggestion=itemBy.get(m.suggestedItemId);
      const identifier=m.candidates?.find(candidate=>candidate.itemId===m.suggestedItemId)?.diagnostics?.identifier;
      const suggestedAvailable=Boolean(suggestion&&!assigned.has(suggestion.id)&&(identifier?.maker||identifier?.impa||identifier?.number||identifier?.model));
@@ -296,7 +322,7 @@ export default function QuotationComparison({requisitionId,onSaved,supportsDirec
      const available=availableMatchItems(data.items,assigned,selected);
      return <tr key={m.quotationLineId}>
       <td>{l?.supplier_name}: {l?.description}<small>{l?.quantity} {l?.uom}</small></td>
-      <td>{dirtyIds.includes(m.quotationLineId)?'Ready to save':statusLabel(m)}</td>
+      <td>{dirtyIds.includes(m.quotationLineId)?'Ready to save':bulkSuggestions.has(m.quotationLineId)?'Suggested · confirm in batch':statusLabel(m)}</td>
       <td><MatchItemSelector line={l} items={available} value={selected} disabled={busy} onChange={value=>choose(m,value)}/>
        {selected&&<button type="button" disabled={busy} onClick={()=>choose(m,null)}>Clear assignment</button>}
       </td>

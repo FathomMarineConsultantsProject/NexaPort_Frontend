@@ -41,7 +41,7 @@ export default function PasteDocumentText({intakeId,kind,baseline,onApply}){
  const recovered=preview?.recovered;
  const totals=Object.entries(recovered?.statedTotals||{}).filter(([,value])=>value!=null);
  const metadata=Object.entries(labels).filter(([key])=>recovered?.[key]);
- const canApply=Boolean(recovered?.lines.length||metadata.length||totals.length||recovered?.charges.length);
+ const canApply=Boolean(recovered?.lines.length||recovered?.unlinkedOffer||metadata.length||totals.length||recovered?.charges.length);
  const stale=preview&&baseline!==preview.baseline;
  const apply=()=>{
   if(!canApply||stale)return;
@@ -68,6 +68,7 @@ export default function PasteDocumentText({intakeId,kind,baseline,onApply}){
     <strong>{row.description}</strong> {[row.quantity,row.unit,row.unitPrice&&'at '+row.unitPrice].filter(Boolean).join(' ')}
     <details><summary>Source text</summary><p>{row.sourceEvidence}</p></details>
    </li>)}</ol>}
+   {recovered.unlinkedOffer&&<p>Offered reference <strong>{recovered.unlinkedOffer.supplierPartNumber}</strong>{recovered.unlinkedOffer.unitPrice&&<> · {recovered.unlinkedOffer.currency} {recovered.unlinkedOffer.unitPrice} per unit</>}. The reply leaves the product description unspecified.</p>}
    {(metadata.length>0||totals.length>0||recovered.charges.length>0)&&<dl>
     {metadata.map(([key,label])=><div key={key}><dt>{label}</dt><dd>{recovered[key]}</dd></div>)}
     {totals.map(([key,amount])=><div key={key}><dt>{key==='includedTax'?'Included tax':key}</dt><dd>{amount}</dd></div>)}

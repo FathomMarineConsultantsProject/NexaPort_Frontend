@@ -36,7 +36,7 @@ export function searchMatchItems(items, query) {
   });
 }
 
-export async function analyzeQuotationComparison({requisitionId,currency,previous=null,dirtyIds=[],overrides={},requestKeyFor,onProgress},api){
+export async function analyzeQuotationComparison({requisitionId,currency,previous=null,dirtyIds=[],overrides={},selection=null,requestKeyFor,onProgress},api){
   onProgress('Loading finalized quotations');
   const loaded=await api.getComparison(requisitionId);
   if(!loaded.quotes.length)throw new Error('Finalize at least one supplier quotation before comparing prices.');
@@ -67,6 +67,6 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
   onProgress('Refreshing published FX rates');
   const rates=await api.getComparisonRates(requisitionId,currency);
   onProgress('Calculating purchasing strategies');
-  const preview=await api.previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:validOverrides});
+  const preview=await api.previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:validOverrides,...(selection?{selection}:{})});
   return {workspace,matches:workspace.matches,rates,preview,overrides:validOverrides};
 }

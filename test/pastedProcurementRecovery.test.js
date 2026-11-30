@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {confirmedEmailOffer,suggestQuotationRfqItem} from '../src/services/quotationEntry.js';
 import {mergePastedQuotation,mergePastedRequisition} from '../src/services/pastedProcurementRecovery.js';
 
 const incoming=(lineNumber,supplierLineId,description,quantity,sourceId)=>({
@@ -84,4 +85,24 @@ test('cited email corrections update an unconfirmed offer and keep freight and c
  assert.equal(mergePastedQuotation(quote,incoming).charges.length,1);
  assert.equal(mergePastedQuotation({...baseline,manualCommercialTerms:true,lines:[{...existing,reviewConfirmed:true}]},incoming).lines[0].makerReference,'BC-223');
  assert.equal(mergePastedQuotation({...baseline,manualCommercialTerms:true},incoming).commercialTerms,baseline.commercialTerms);
+});
+
+test('unknown quoted description suggests an RFQ item without inventing quantity or treating a replacement as exact',()=>{
+ const offer={supplierPartNumber:'XY-222',replacesSupplierPartNumber:'AB-111',quantity:null,
+  unit:'unit',unitPrice:'20',currency:'AUD',sourceEvidence:'PT0123456789abcdefabcd:T1 Offered code XY-222'};
+ const item={clientItemNumber:'7',makerReference:'AB 111',description:'Pressure gauge',quantity:'4',uom:'ASSY'};
+ const response={lines:[],pageCount:1,warnings:[],statedTotals:{},currency:'AUD',unlinkedOffer:offer};
+ const draft=mergePastedQuotation({lines:[],charges:[],warnings:[]},response);
+ assert.deepEqual(draft.lines,[]);
+ const suggestion=suggestQuotationRfqItem(draft.unlinkedOffer,[item]);
+ assert.equal(suggestion.basis,'original reference');
+ assert.equal(suggestQuotationRfqItem(offer,[item,{...item,clientItemNumber:'9'}]),null);
+ const pending=confirmedEmailOffer(draft,item);
+ assert.equal(pending.lines[0].quantity,null);
+ const confirmed=confirmedEmailOffer(draft,item,true).lines[0];
+ assert.equal(confirmed.quantity,'4');
+ assert.equal(confirmed.uom,'unit');
+ assert.equal(confirmed.isAlternative,true);
+ assert.equal(confirmed.makerReference,'XY-222');
+ assert.match(confirmed.sourceEvidence,/Quantity confirmed from RFQ/);
 });

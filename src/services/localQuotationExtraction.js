@@ -30,6 +30,7 @@ export function normalizeLocalQuotation(result){
   paymentTerms:result.documentDetails?.financial_information?.payment_terms||null,
   totalEvidence:result.totalEvidence||{},
   metadataEvidence:result.metadataEvidence||{},
+  unlinkedOffer:result.unlinkedOffer||null,
   referenceEvidence:result.referenceEvidence||{},
   supportsExtractedDetails:result.supportsExtractedDetails===true,
  };
