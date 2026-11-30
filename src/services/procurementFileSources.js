@@ -1,4 +1,5 @@
 export const procurementFileTypes = {
+ eml:'message/rfc822',
  pdf:'application/pdf',xlsx:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
  csv:'text/csv',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
  doc:'application/msword',dot:'application/msword',docm:'application/vnd.ms-word.document.macroEnabled.12',dotx:'application/vnd.openxmlformats-officedocument.wordprocessingml.template',dotm:'application/vnd.ms-word.template.macroEnabled.12',
@@ -6,7 +7,7 @@ export const procurementFileTypes = {
  odt:'application/vnd.oasis.opendocument.text',ods:'application/vnd.oasis.opendocument.spreadsheet',rtf:'application/rtf',txt:'text/plain',tsv:'text/tab-separated-values',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',tif:'image/tiff',tiff:'image/tiff',
 };
 export const procurementFileType = file => /\.([a-z0-9]+)$/i.exec(file.name)?.[1].toLowerCase();
-export const procurementAccept=Object.keys(procurementFileTypes).map(type=>`.${type}`).join(',');
+export const procurementAccept=Object.keys(procurementFileTypes).map(type=>`.${type}`).join(',')+',.msg';
 export async function checkProcurementFile(file,type) {
  if(!procurementFileTypes[type])throw Error('This document format is not supported');
  const bytes=new Uint8Array(await file.slice(0,16).arrayBuffer());

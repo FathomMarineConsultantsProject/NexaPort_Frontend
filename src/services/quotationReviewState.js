@@ -13,7 +13,8 @@ export function rowValidationErrors(row, defaultCurrency) {
  if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Enter a three-letter currency code');
  if(quantity===null||quantity<=0n||!/^\d+(?:\.\d{1,3})?$/.test(row.quantity||''))errors.push('Quantity must be positive with at most three decimal places');
  if(priced&&price===null)errors.push('Enter a valid unit price');
- if(priced&&total===null&&(!manuallyEntered||Boolean(row.statedLineTotal)))errors.push('Enter the printed line total');
+ const unprintedText=/^PT[0-9a-f]{20}:T\d+\b/.test(row.sourceEvidence||'');
+ if(priced&&total===null&&(!(manuallyEntered||unprintedText)||Boolean(row.statedLineTotal)))errors.push('Enter the printed line total');
  if(row.lineDiscount && discount===null)errors.push('Enter a valid discount');
  if(quantity!==null&&price!==null&&total!==null){
   const gross=(quantity*price+5000n)/10000n;
@@ -53,7 +54,7 @@ export function activeWarnings(draft,supplierName=draft?.supplierName){
    return Boolean(row&&rowValidationErrors(row,draft.defaultCurrency).length);
   }
   if(w.code==='MISSING_UOM')return Boolean(draft.lines?.find(r=>r.sourceOrder===w.sourceOrder&&hasPricing(r)&&!r.uom?.trim()&&r.reviewConfirmed!==true));
-  if(w.code==='AI_FALLBACK_UNAVAILABLE')return false;
+  if(['AI_FALLBACK_UNAVAILABLE','PASTE_EMAIL_CONTENTS','PASTE_RECOVERY_PARTIAL','PASTE_RECOVERY_UNAVAILABLE'].includes(w.code))return false;
   if(w.code==='NO_SELECTABLE_TEXT')return !draft.lines?.length;
   if(w.code!=='MISSING_FIELD')return true;
   const label=(w.message||'').toLowerCase();
