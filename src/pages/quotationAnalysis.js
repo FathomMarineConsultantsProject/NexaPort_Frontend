@@ -1,5 +1,5 @@
 const sourceSignature = workspace => JSON.stringify({
-  items: workspace.items.map(item => item.id),
+  items: workspace.items.map(item => [item.id,item.description,item.makerReference,item.impaCode,item.quantity,item.uom,item.specifications,item.notes,item.drawingPosition]),
   quotations: workspace.quotes.map(quote => [quote.quote_id, quote.revision_id]),
   lines: workspace.lines.map(line => [line.id, line.revision_id]),
 });
@@ -36,7 +36,7 @@ export function searchMatchItems(items, query) {
   });
 }
 
-export async function analyzeQuotationComparison({requisitionId,currency,previous=null,dirtyIds=[],overrides={},selection=null,requestKeyFor,onProgress},api){
+export async function analyzeQuotationComparison({requisitionId,currency,previous=null,dirtyIds=[],overrides={},selection=null,automationAttempts=null,cachedRates=null,requestKeyFor,onProgress},api){
   onProgress('Loading finalized quotations');
   const loaded=await api.getComparison(requisitionId);
   if(!loaded.quotes.length)throw new Error('Finalize at least one supplier quotation before comparing prices.');
@@ -48,11 +48,22 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
     const current=edit?{...match,requisitionItemId:edit.requisitionItemId,status:edit.status,reason:edit.reason,reviewed:true,method:'manual'}:match;
     return {quotationRevisionId:current.quotationRevisionId,quotationLineId:current.quotationLineId,requisitionItemId:current.requisitionItemId,status:current.status,reason:current.reason,reviewed:!!current.reviewed||current.method==='manual'};
   });
-  let workspace=loaded;
-  if(!loaded.matchRevision||edits.size){
-    onProgress('Saving safe matches');
-    const fingerprint=JSON.stringify({source:sourceSignature(loaded),decisions});
-    await api.saveComparisonMatches(requisitionId,{requestKey:requestKeyFor(fingerprint),decisions});
+  let workspace=loaded,automation=null;
+  const supplierId=selection?.onlySupplier?selection.quoteId:null;
+  const targetLines=new Set(loaded.lines.filter(line=>!supplierId||line.quote_id===supplierId).map(line=>line.id));
+  const signature=sourceSignature(loaded);
+  const scopedAttempt=signature+':'+(supplierId||'all');
+  const runAutomation=Boolean(automationAttempts&&loaded.matchingMode==='enabled'&&!edits.size&&
+    !automationAttempts.has(scopedAttempt)&&!automationAttempts.has(signature+':all')&&
+    loaded.matches.some(match=>targetLines.has(match.quotationLineId)&&match.status==='uncertain'&&!match.reviewed));
+  if(!loaded.matchRevision||edits.size||runAutomation){
+    onProgress(runAutomation?'Resolving unmatched products':'Saving confirmed matches');
+    const autoResolve=runAutomation?{supplierId}:null;
+    const fingerprint=JSON.stringify({source:signature,decisions,autoResolve});
+    const saved=await api.saveComparisonMatches(requisitionId,{requestKey:requestKeyFor(fingerprint),decisions,
+      ...(loaded.matchRevision?{expectedMatchRevision:loaded.matchRevision}:{}),...(autoResolve?{autoResolve}:{})});
+    if(runAutomation)automationAttempts.add(scopedAttempt);
+    automation=saved?.automation||null;
     workspace=await api.getComparison(requisitionId);
     if(!workspace.matchRevision)throw new Error('Saved matches are stale. Analyze the latest quotation revisions again.');
     for(const edit of edits.values()){
@@ -64,9 +75,11 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
   const validItems=new Set(workspace.items.map(item=>item.id));
   const assignments=new Map(workspace.matches.filter(match=>match.status==='matched'&&!match.purchasingBlocker).map(match=>[match.quotationLineId,match.requisitionItemId]));
   const validOverrides=Object.fromEntries(Object.entries(overrides).filter(([itemId,lineId])=>validItems.has(itemId)&&assignments.get(lineId)===itemId));
-  onProgress('Refreshing published FX rates');
-  const rates=await api.getComparisonRates(requisitionId,currency);
+  const reusable=sameSource&&cachedRates?.length&&cachedRates.every(rate=>rate.quote===currency&&!rate.stale&&!rate.override
+    &&Date.now()-Date.parse(rate.effectiveDate)<4*86400000);
+  if(!reusable)onProgress('Refreshing exchange rates');
+  const rates=reusable?cachedRates:await api.getComparisonRates(requisitionId,currency);
   onProgress('Calculating purchasing strategies');
   const preview=await api.previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:validOverrides,...(selection?{selection}:{})});
-  return {workspace,matches:workspace.matches,rates,preview,overrides:validOverrides};
+  return {workspace,matches:workspace.matches,rates,preview,overrides:validOverrides,automation};
 }

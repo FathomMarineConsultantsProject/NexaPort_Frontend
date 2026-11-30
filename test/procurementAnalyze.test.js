@@ -11,7 +11,7 @@ test('one analysis persists safe matches once, fetches FX, and previews after re
  assert.equal(first.workspace.matchRevision,'saved-match-revision');assert.equal(saves,1);
  await analyzeQuotationComparison({...input,previous:{data:first.workspace,matches:first.matches}},api);
  assert.equal(saves,1);assert.equal(rateCalls,2);assert.equal(previews,2);
- assert.deepEqual(stages.slice(0,4),['Loading finalized quotations','Saving safe matches','Refreshing published FX rates','Calculating purchasing strategies']);
+ assert.deepEqual(stages.slice(0,4),['Loading finalized quotations','Saving confirmed matches','Refreshing exchange rates','Calculating purchasing strategies']);
 });
 
 test('manual correction survives reanalysis and stale source is rejected',async()=>{
@@ -73,4 +73,22 @@ test('continuation discards an allocation override when its offer was unassigned
   dirtyIds:['line-1'],overrides:{'item-1':'line-1'},requestKeyFor:()=> 'key',onProgress:()=>{}},api);
  assert.equal(saves,1);
  assert.equal(result.matches[0].requisitionItemId,null);
+});
+
+test('Choose Supplier scopes product recovery and preview, while Analyze & Compare can still review all suppliers',async()=>{
+ const current=workspace();
+ current.matchingMode='enabled';current.matchRevision='prior';
+ current.quotes=[{quote_id:'A',revision_id:'revision-a'},{quote_id:'B',revision_id:'revision-b'}];
+ current.lines=[{id:'a',quote_id:'A',revision_id:'revision-a'},{id:'b',quote_id:'B',revision_id:'revision-b'}];
+ current.matches=current.lines.map(line=>({status:'uncertain',quotationLineId:line.id,quotationRevisionId:line.revision_id,reviewed:false}));
+ const saves=[],previews=[];
+ const api={getComparison:async()=>structuredClone(current),saveComparisonMatches:async(_id,body)=>{saves.push(body);return {automation:{accepted:0}}},
+  getComparisonRates:async()=>[],previewComparison:async(_id,body)=>{previews.push(body.selection);return {allocations:[]}}};
+ const input={requisitionId:'r',currency:'AUD',requestKeyFor:()=> 'key',onProgress:()=>{},automationAttempts:new Set()};
+ const selection={strategy:'single',quoteId:'A',onlySupplier:true};
+ await analyzeQuotationComparison({...input,selection},api);
+ await analyzeQuotationComparison({...input,selection},api);
+ await analyzeQuotationComparison(input,api);
+ assert.deepEqual(saves.map(save=>save.autoResolve),[{supplierId:'A'},{supplierId:null}]);
+ assert.deepEqual(previews,[selection,selection,undefined]);
 });
