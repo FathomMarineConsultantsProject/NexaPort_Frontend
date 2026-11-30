@@ -57,3 +57,11 @@ test('confirmed source-absent unit leaves financial validation active',()=>{
  assert.deepEqual(rowValidationErrors({...row,reviewConfirmed:true},'USD'),[]);
  assert.match(rowValidationErrors({...row,reviewConfirmed:true,statedLineTotal:'25'},'USD')[0],/does not reconcile/);
 });
+
+test('a pasted per-unit price can be confirmed without inventing a printed extension',()=>{
+ const product={...row(),statedLineTotal:null,sourceEvidence:'PT0123456789abcdefabcd:T4 Quoted price: USD 10 per unit'};
+ assert.ok(canConfirmRow(product,'USD'));
+ assert.ok(rowValidationErrors({...product,quantity:''},'USD').some(error=>error.startsWith('Quantity must')));
+ assert.ok(rowValidationErrors({...product,statedLineTotal:'5'},'USD').some(error=>error.includes('does not reconcile')));
+ assert.ok(rowValidationErrors({...product,sourceEvidence:'Uploaded table'},'USD').includes('Enter the printed line total'));
+});
