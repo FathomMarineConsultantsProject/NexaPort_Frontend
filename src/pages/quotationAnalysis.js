@@ -62,7 +62,7 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
     }
   }
   const validItems=new Set(workspace.items.map(item=>item.id));
-  const assignments=new Map(workspace.matches.filter(match=>match.status==='matched').map(match=>[match.quotationLineId,match.requisitionItemId]));
+  const assignments=new Map(workspace.matches.filter(match=>match.status==='matched'&&!match.purchasingBlocker).map(match=>[match.quotationLineId,match.requisitionItemId]));
   const validOverrides=Object.fromEntries(Object.entries(overrides).filter(([itemId,lineId])=>validItems.has(itemId)&&assignments.get(lineId)===itemId));
   onProgress('Refreshing published FX rates');
   const rates=await api.getComparisonRates(requisitionId,currency);

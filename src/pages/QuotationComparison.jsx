@@ -84,12 +84,76 @@ function MatchItemSelector({line,items,value,onChange,disabled}) {
   </div>,document.body)}
  </div>;
 }
+const excludedOffer=match=>match.reviewed&&match.status==='uncertain'&&match.reason==='Excluded from purchasing selection';
+const requiresReview=match=>needsMatchReview(match)&&!excludedOffer(match);
+const fullCoverage=preview=>Boolean(preview?.allocations.length)&&preview.allocations.every(a=>a.status==='covered');
+const confirmConflict=(match,itemId)=>match.candidates?.find(c=>c.itemId===itemId)?.conflict
+ ||(match.status==='conflict'&&(match.requisitionItemId||match.suggestedItemId)===itemId);
+
+function InlineOfferReview({match,line,original,items,assigned,busy,onReview}){
+ const [itemId,setItemId]=useState(original?.id||null);
+ const item=items.find(row=>row.id===itemId);
+ const alternative=match.status==='alternative'||line?.is_alternative===true;
+ const blocked=Boolean(itemId&&(confirmConflict(match,itemId)||(match.purchasingBlocker&&itemId===match.requisitionItemId)));
+ const unavailable=Boolean(itemId&&assigned.has(itemId));
+ return <details className="comparison-inline-review">
+  <summary>{line?.supplier_name} · {excludedOffer(match)?'Excluded from purchasing':match.purchasingBlocker||statusLabel(match)}</summary>
+  <small><strong>Quoted</strong> {line?.description} · {line?.quantity} {line?.uom}</small>
+  <small><strong>Original</strong> {item?.clientItemNumber} {item?.description||'Choose a requisition item'}</small>
+  <small>{match.purchasingBlocker||match.reason}</small>
+  <MatchItemSelector line={line} items={availableMatchItems(items,assigned,itemId)} value={itemId} onChange={setItemId} disabled={busy}/>
+  {blocked&&<small>Resolve the specification conflict or choose a compatible requisition item.</small>}
+  {unavailable&&<small>This item is already assigned in this supplier quotation.</small>}
+  <div className="comparison-review-controls">
+   <button type="button" disabled={busy||!itemId||blocked||unavailable} onClick={()=>onReview(match,{status:'matched',requisitionItemId:itemId,reason:alternative?'Alternative approved after comparing quoted and required specifications':'Confirmed correct product after source review'})}>{alternative?'Approve alternative for this item':'Confirm correct product'}</button>
+   {!excludedOffer(match)&&<button type="button" disabled={busy} onClick={()=>onReview(match,{status:'uncertain',requisitionItemId:original?.id||null,reason:'Excluded from purchasing selection'})}>Exclude offer from purchasing selection</button>}
+  </div>
+ </details>;
+}
+
 export default function QuotationComparison({requisitionId,onSaved}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[data,setData]=useState(null),[matches,setMatches]=useState([]),[currency,setCurrency]=useState('AUD'),[rates,setRates]=useState([]),[preview,setPreview]=useState(null),[overrides,setOverrides]=useState({}),[unresolvedOnly,setUnresolvedOnly]=useState(true),[strategy,setStrategy]=useState(''),[selectedChoice,setSelectedChoice]=useState(null),[selectedSupplierId,setSelectedSupplierId]=useState(''),[saveError,setSaveError]=useState(''),[dirtyIds,setDirtyIds]=useState([]),[ignoredItems,setIgnoredItems]=useState(()=>loadTestDraft(requisitionId)?.ignoredItems||{});
  const [showAllSuppliers,setShowAllSuppliers]=useState(false);
  const requestKeyRef=useRef(null),saveKeyRef=useRef(null),busyRef=useRef(false);
  useEffect(()=>{let active=true;getComparison(requisitionId).then(value=>{if(!active)return;if(!value.comparison){if(value.hasSavedComparison)setError('Saved comparison is stale because the requisition, matches, or supplier quotation changed. Review and save a new comparison.');setData(value);setMatches(value.matches||[]);setOpen(true);return}setData(value);setMatches(value.matches);setCurrency(value.comparison.target_currency);setRates(value.comparison.fx_snapshot_json||[]);setOverrides(Object.fromEntries((value.comparison.allocation_json||[]).filter(row=>row.selectedLineId).map(row=>[row.itemId,row.selectedLineId])));setOpen(true)}).catch(e=>{if(active)setError(err(e))});return()=>{active=false}},[requisitionId]);
- const analyze=async()=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');let stage='Analysis';try{const result=await analyzeQuotationComparison({requisitionId,currency,previous:data?{data,matches}:null,dirtyIds,overrides,requestKeyFor:fingerprint=>{if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};return requestKeyRef.current.key},onProgress:value=>{stage=value;setProgress(value)}},analysisApi);setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setStrategy('');setSelectedChoice(null);setOpen(true);const choice=selectedSupplierId&&result.preview.strategies?.single?.find(row=>row.quoteId===selectedSupplierId);if(choice?.available){const chosen=await previewComparison(requisitionId,{targetCurrency:currency,rates:result.rates,overrides:choice.overrides});if(chosen.allocations.every(a=>a.status==='covered')&&chosen.totals.grandTotal===choice.total){setPreview(chosen);setOverrides(choice.overrides);setStrategy('single');setSelectedChoice(choice);setTimeout(()=>document.querySelector('#item-assignments')?.scrollIntoView({behavior:'smooth',block:'start'}),0)}}setNotice(choice?choice.available?`${choice.supplier} selected. Review the item prices and finalize the comparison before preparing a client quotation.`:`${choice.supplier} cannot cover every item: ${choice.reason}`:`${result.matches.filter(m=>m.status==='matched').length} offers matched; ${reviewMatches(result.matches,new Map(result.workspace.lines.map(line=>[line.id,line])),selectedSupplierId,showAllSuppliers).filter(needsMatchReview).length} need review.`)}catch(e){setError(`${stage}: ${err(e)}`)}finally{setProgress('');setBusy(false);busyRef.current=false}};
+ const refreshComparison=async inlineEdit=>{
+  if(busyRef.current)return;
+  busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');
+  let stage='Analysis';
+  const nextMatches=inlineEdit?matches.map(m=>m.quotationLineId===inlineEdit.lineId?{...m,...inlineEdit.change,method:'manual',reviewed:true}:m):matches;
+  const nextDirty=inlineEdit?[...new Set([...dirtyIds,inlineEdit.lineId])]:dirtyIds;
+  if(inlineEdit){setMatches(nextMatches);setDirtyIds(nextDirty)}
+  try{
+   const result=await analyzeQuotationComparison({requisitionId,currency,previous:data?{data,matches:nextMatches}:null,dirtyIds:nextDirty,overrides,requestKeyFor:fingerprint=>{
+    if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};
+    return requestKeyRef.current.key;
+   },onProgress:value=>{stage=value;setProgress(value)}},analysisApi);
+   setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setOpen(true);
+   const keepStrategy=Boolean(inlineEdit&&strategy);
+   const supplierId=keepStrategy&&strategy==='single'?selectedChoice?.quoteId:!keepStrategy?selectedSupplierId:null;
+   const choice=keepStrategy&&strategy==='split'?result.preview.strategies?.split:
+    supplierId?result.preview.strategies?.single?.find(row=>row.quoteId===supplierId):null;
+   setStrategy(keepStrategy?strategy:'');setSelectedChoice(null);
+   if(choice?.available){
+    const chosen=await previewComparison(requisitionId,{targetCurrency:currency,rates:result.rates,overrides:choice.overrides});
+    if(!fullCoverage(chosen)||chosen.totals.grandTotal!==choice.total)throw Error('The selected strategy changed. Choose an eligible allocation again.');
+    setPreview(chosen);setOverrides(choice.overrides);setStrategy(keepStrategy?strategy:'single');setSelectedChoice(choice);
+    if(!inlineEdit)setTimeout(()=>document.querySelector('#item-assignments')?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+   }else if(keepStrategy&&strategy==='manual'&&fullCoverage(result.preview)){
+    setSelectedChoice({available:true,total:result.preview.totals.grandTotal,overrides:result.overrides,suppliers:[]});
+   }
+   if(inlineEdit)setNotice('Offer review saved and comparison refreshed.');
+   else if(choice)setNotice(choice.available?choice.supplier+' selected. Review the item prices and finalize the comparison before preparing a client quotation.':choice.supplier+' cannot cover every item: '+choice.reason);
+   else{
+    const refreshedLines=new Map(result.workspace.lines.map(line=>[line.id,line]));
+    const pending=reviewMatches(result.matches,refreshedLines,selectedSupplierId,showAllSuppliers).filter(requiresReview);
+    setNotice(result.matches.filter(m=>m.status==='matched').length+' offers matched; '+pending.length+' need review.');
+   }
+  }catch(e){setError(stage+': '+err(e))}
+  finally{setProgress('');setBusy(false);busyRef.current=false}
+ };
+ const analyze=()=>refreshComparison();
+ const reviewOffer=(match,change)=>refreshComparison({lineId:match.quotationLineId,change});
  const editMatch=(lineId,change)=>{if(busyRef.current)return;setNotice('');setSaveError('');setMatches(old=>old.map(m=>m.quotationLineId===lineId?{...m,...change,reviewed:true,method:'manual'}:m));setDirtyIds(old=>old.includes(lineId)?old:[...old,lineId]);setPreview(null)};
  const choose=(match,itemId)=>{
   if(itemId===match.requisitionItemId&&['matched','alternative'].includes(match.status))return;
@@ -102,11 +166,26 @@ export default function QuotationComparison({requisitionId,onSaved}){
  const continueTest=async()=>{if(!procurementTestMode||!data||!preview)return;setBusy(true);setError('');try{if(!(await getComparisonTestMode(requisitionId)).enabled)throw Error('Local test mode requires NEXAPORT_PROCUREMENT_TEST_MODE=1 and local PostgreSQL on the backend.');saveTestDraft(requisitionId,{data,matches,preview,currency,ignoredItems});setNotice('TEST / INCOMPLETE draft saved locally. Continue to the test preview below.');onSaved?.();setTimeout(()=>document.querySelector('#test-mode-preview')?.scrollIntoView({behavior:'smooth'}),0);}catch(e){setError(err(e))}finally{setBusy(false)}};
  const calculate=async next=>{setBusy(true);setError('');setSaveError('');try{const value=await previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:next});setPreview(value);return value}catch(e){setSaveError(err(e));return null}finally{setBusy(false)}};
  const select=async(name,choice)=>{if(!choice?.available||busyRef.current)return;busyRef.current=true;setBusy(true);setSaveError('');try{const value=await previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:choice.overrides});if(value.allocations.some(a=>a.status!=='covered')||value.totals.grandTotal!==choice.total)throw Error('Selected strategy and calculated total differ. Analyze again before finalizing.');setPreview(value);setOverrides(choice.overrides);setStrategy(name);setSelectedChoice(choice);saveKeyRef.current=null}catch(e){setSaveError(err(e));setSelectedChoice(null);setStrategy('')}finally{setBusy(false);busyRef.current=false}};
- const allocate=async()=>{if(busyRef.current||!selectedChoice)return;busyRef.current=true;setBusy(true);setSaveError('');const fingerprint=JSON.stringify({matchRevision:data.matchRevision,currency,rates,overrides});if(saveKeyRef.current?.fingerprint!==fingerprint)saveKeyRef.current={fingerprint,key:crypto.randomUUID()};try{const value=await saveComparisonRevision(requisitionId,{requestKey:saveKeyRef.current.key,matchRevisionId:data.matchRevision,targetCurrency:currency,rates,overrides,strategy});const loaded=await getComparison(requisitionId);if(loaded.comparison?.id!==value.id)throw Error('The comparison was saved but its revision could not be verified. Reload the page before retrying.');setData(loaded);setMatches(loaded.matches);setRates(loaded.comparison.fx_snapshot_json||[]);setNotice(`Comparison revision ${value.revision_number} finalized · ${value.target_currency} ${value.totals_json?.grandTotal}`);saveKeyRef.current=null;onSaved?.();setTimeout(()=>document.querySelector('#client-quotation')?.scrollIntoView({behavior:'smooth'}),0)}catch(e){setSaveError(err(e))}finally{setBusy(false);busyRef.current=false}};
- const lineBy=new Map(data?.lines.map(l=>[l.id,l])||[]),itemBy=new Map(data?.items.map(i=>[i.id,i])||[]),unresolved=matches.filter(needsMatchReview).length;
+ const allocate=async()=>{
+  if(busyRef.current||finalizationReason)return;
+  busyRef.current=true;setBusy(true);setSaveError('');
+  const allocation=Object.fromEntries(preview.allocations.map(row=>[row.itemId,row.selectedLineId]));
+  const fingerprint=JSON.stringify({matchRevision:data.matchRevision,currency,rates,allocation,strategy});
+  if(saveKeyRef.current?.fingerprint!==fingerprint)saveKeyRef.current={fingerprint,key:crypto.randomUUID()};
+  try{
+   const value=await saveComparisonRevision(requisitionId,{requestKey:saveKeyRef.current.key,matchRevisionId:data.matchRevision,targetCurrency:currency,rates,overrides:allocation,strategy});
+   const loaded=await getComparison(requisitionId);
+   if(loaded.comparison?.id!==value.id)throw Error('The comparison was saved but its revision could not be verified. Reload the page before retrying.');
+   setData(loaded);setMatches(loaded.matches);setRates(loaded.comparison.fx_snapshot_json||[]);
+   setNotice('Comparison revision '+value.revision_number+' finalized · '+value.target_currency+' '+value.totals_json?.grandTotal);
+   saveKeyRef.current=null;onSaved?.();setTimeout(()=>document.querySelector('#client-quotation')?.scrollIntoView({behavior:'smooth',block:'start'}),0);
+  }catch(e){setSaveError(err(e))}
+  finally{setBusy(false);busyRef.current=false}
+ };
+ const lineBy=new Map(data?.lines.map(l=>[l.id,l])||[]),itemBy=new Map(data?.items.map(i=>[i.id,i])||[]),unresolved=matches.filter(requiresReview).length;
  const preferredSupplier=data?.quotes.find(quote=>quote.quote_id===selectedSupplierId);
  const scopedMatches=reviewMatches(matches,lineBy,selectedSupplierId,showAllSuppliers);
- const reviewCount=scopedMatches.filter(needsMatchReview).length;
+ const reviewCount=scopedMatches.filter(requiresReview).length;
  const preferredComplete=preview?.strategies?.single?.some(row=>row.quoteId===selectedSupplierId&&row.available);
  const savedAllocation=data?.comparison?.allocation_json||[],savedSupplierNames=[...new Set(savedAllocation.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))];
  const coveredItems=new Set(matches.filter(m=>m.status==='matched').map(m=>m.requisitionItemId));
@@ -114,6 +193,13 @@ export default function QuotationComparison({requisitionId,onSaved}){
  const comparisonStrategies=preview?.strategies||{single:[],split:{available:false,reason:'Comparison strategies require the updated backend.'},limitation:'Review every allocation before saving.'};const bestSingle=comparisonStrategies.single.find(s=>s.available),split=comparisonStrategies.split;
  const supplierQuotes=data?.quotes||[];
  const pendingByQuote=new Map(supplierQuotes.map(q=>[q.quote_id,matches.filter(m=>lineBy.get(m.quotationLineId)?.quote_id===q.quote_id&&!['matched','alternative','extra'].includes(m.status)).length]));
+ const hasPendingOffers=matches.some(m=>(needsMatchReview(m)||m.purchasingBlocker)&&!excludedOffer(m));
+ const pendingOffers=matches.filter(m=>m.purchasingBlocker||!['matched','extra'].includes(m.status)&&!ignored(m));
+ const uncovered=preview?.allocations.filter(row=>row.status!=='covered')||[];
+ const finalizationReason=dirtyIds.length?'Save your offer corrections before finalizing.':
+  !data?.matchRevision?'Save the current match review before finalizing.':
+  preview?.finalizationBlock||(uncovered.length?'Select a full-quantity eligible offer for item '+(itemBy.get(uncovered[0].itemId)?.clientItemNumber||uncovered[0].itemId)+'.':
+  !selectedChoice?'Select a complete single supplier, a feasible split, or a manual allocation.':'');
  const priceRows=preview?.allocations.map(allocation=>{
   const item=itemBy.get(allocation.itemId);
   const feasible=allocation.options.filter(option=>Number(option.availableQuantity)>=Number(allocation.requiredQuantity));
@@ -158,8 +244,8 @@ export default function QuotationComparison({requisitionId,onSaved}){
  {rates.length>0&&<p className="rfq-guidance">{rates.map(r=>`${r.base}→${r.quote} ${r.rate} · ${r.provider} ${r.effectiveDate}${r.stale?' (stale)':''}`).join(' | ')}</p>}{rates.length>0&&<details><summary>Administrator FX override</summary>{rates.map((r,index)=><div key={r.base}><label>{r.base} to {r.quote} rate<input value={r.rate} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,rate:e.target.value,override:true}:x));setPreview(null)}}/></label><label>Reason<input value={r.reason||''} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,reason:e.target.value,override:true}:x));setPreview(null)}}/></label></div>)}</details>}
  {data.comparison&&<div className="received-summary" role="status"><strong>Finalized comparison · revision {data.comparison.revision_number}</strong><span>{savedSupplierNames.length===1?'Complete single supplier':'Supplier split'} · {savedSupplierNames.join(', ')}</span><span>Items: {savedAllocation.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {data.comparison.target_currency} {data.comparison.totals_json?.grandTotal}</span></div>}
  {data.comparison&&<div className="comparison-price-sheet"><h3>{data.comparison.totals_json?.strategy==='split'?'Saved feasible split':data.comparison.totals_json?.strategy==='single'?'Saved single supplier':'Saved allocation'}</h3><div className="intake-table-wrap"><table><thead><tr><th>Original item</th><th>Supplier</th><th>Quantity</th><th>Unit price</th><th>Converted total</th></tr></thead><tbody>{savedAllocation.map(a=>{const item=itemBy.get(a.itemId),line=lineBy.get(a.selectedLineId);return <tr key={a.itemId}><td>{item?.clientItemNumber} · {item?.description}</td><td>{line?.supplier_name||'Unavailable'}</td><td>{a.requiredQuantity} {item?.uom}</td><td>{a.selectedPrice?.originalCurrency||line?.currency} {a.selectedPrice?.originalUnitPrice||line?.unit_price}</td><td>{data.comparison.target_currency} {a.selectedPrice?.convertedCost||'—'}</td></tr>})}</tbody></table></div>{(data.comparison.totals_json?.charges||[]).map((c,i)=><p key={i}>{c.kind}: {data.comparison.target_currency} {c.amount}</p>)}</div>}
- {preview&&<><div className="comparison-strategies"><article><h3>Cheapest complete single supplier</h3>{bestSingle?<><strong>{bestSingle.supplier} · {currency} {bestSingle.total}</strong><p>All {data.items.length} items and quantities, including that supplier’s charges.</p><button type="button" className={strategy==='single'?'intake-primary':''} disabled={busy} onClick={()=>select('single',bestSingle)}>Select complete supplier</button></>:<p>Unavailable: {comparisonStrategies.single.map(s=>`${s.supplier}: ${s.missingItems?.join(', ')||s.reason}`).join(' · ')||'No supplier covers every required item and quantity.'}</p>}<details><summary>Supplier ranking and charges</summary>{comparisonStrategies.single.map(s=><p key={s.quoteId}>{s.supplier}: {s.available?`${currency} ${s.total} total, including charges`:s.reason}</p>)}</details></article><article><h3>Lowest estimated feasible split</h3>{split?.available?<><strong>{currency} {split.total}</strong><p>{split.suppliers.length} suppliers · {split.estimatedSavings===null?'No complete single-supplier comparison':`${split.estimatedSavings.startsWith("-")?"Additional cost":"Estimated savings"} ${currency} ${split.estimatedSavings.replace(/^-/,"")}`}</p><button type="button" className={strategy==='split'?'intake-primary':''} disabled={busy} onClick={()=>select('split',split)}>Select estimated split</button><details><summary>Supplier allocations and charges</summary>{split.suppliers.map(s=><p key={s.quoteId}>{s.supplier}: {s.itemCount} items ({s.itemNumbers.join(', ')}) · items {currency} {s.items} + charges {currency} {s.charges} = {currency} {s.total}</p>)}</details></>:<p>{split?.reason||'No complete feasible combination.'}</p>}</article></div><p className="rfq-guidance">Estimated recommendation. {comparisonStrategies.limitation} {split?.method||''}</p>
- <p><a href="#item-assignments">Compare items yourself</a></p>
+ {preview&&<><div className="comparison-strategies"><article><h3>Cheapest complete single supplier</h3>{bestSingle?<><strong>{bestSingle.supplier} · {currency} {bestSingle.total}</strong><p>All {data.items.length} items and quantities, including that supplier’s charges.</p><button type="button" className={strategy==='single'?'intake-primary':''} disabled={busy} onClick={()=>select('single',bestSingle)}>Select complete supplier</button></>:<p>Unavailable: {comparisonStrategies.single.map(s=>`${s.supplier}: ${s.missingItems?.join(', ')||s.reason}`).join(' · ')||'No supplier covers every required item and quantity.'}</p>}<details><summary>Supplier ranking and charges</summary>{comparisonStrategies.single.map(s=><p key={s.quoteId}>{s.supplier}: {s.available?`${currency} ${s.total} total, including charges`:s.reason}</p>)}</details></article><article><h3>Lowest estimated feasible split</h3>{split?.available?<><strong>{currency} {split.total}</strong><p>{split.suppliers.length} suppliers · {split.estimatedSavings===null?'No complete single-supplier comparison':`${split.estimatedSavings.startsWith("-")?"Additional cost":"Estimated savings"} ${currency} ${split.estimatedSavings.replace(/^-/,"")}`}</p><button type="button" className={strategy==='split'?'intake-primary':''} disabled={busy} onClick={()=>select('split',split)}>Select estimated split</button><details><summary>Supplier allocations and charges</summary>{split.suppliers.map(s=><p key={s.quoteId}>{s.supplier}: {s.itemCount} items ({s.itemNumbers.join(', ')}) · items {currency} {s.items} + charges {currency} {s.charges} = {currency} {s.total}</p>)}</details></>:<p>{split?.reason||'No complete feasible combination.'}</p>}</article></div><p className="rfq-guidance">Estimated recommendation. {comparisonStrategies.limitation} {split?.method||''}</p>{hasPendingOffers&&<p className="rfq-guidance">Recommendations use currently eligible offers. Reviewing other offers may change the lowest cost.</p>}
+ <p><a href="#item-assignments">Compare items yourself</a>{selectedChoice&&<> · <a href="#comparison-finalization">Review finalization</a></>}</p>
  <div className="comparison-price-sheet"><div className="comparison-price-head"><h3>Product prices</h3><p>Original supplier prices and converted prices use the FX snapshots above. Totals include the required quantity where offered in full; supplier charges appear in the strategy totals.</p></div><div className="intake-table-wrap"><table><thead><tr><th>Original item</th>{supplierQuotes.map(q=><th key={q.quote_id}>{q.supplier_name}</th>)}<th>Lowest valid item offer</th></tr></thead><tbody>{priceRows.map(({allocation,item,best})=><tr key={allocation.itemId}><td><strong>{item?.clientItemNumber} · {item?.description}</strong><small>Required {allocation.requiredQuantity} {item?.uom}</small></td>{supplierQuotes.map(q=>{const options=allocation.options.filter(option=>option.quoteId===q.quote_id).sort((a,b)=>Number(a.convertedCost)-Number(b.convertedCost));const option=options.find(candidate=>Number(candidate.availableQuantity)>=Number(allocation.requiredQuantity))||options[0];const quoted=matches.filter(m=>m.requisitionItemId===allocation.itemId&&lineBy.get(m.quotationLineId)?.quote_id===q.quote_id);const unpriced=quoted.some(m=>{const line=lineBy.get(m.quotationLineId);return !line?.unit_price||!line?.currency});return <td key={q.quote_id} className={best?.lineId===option?.lineId?'comparison-best-price':''}>{option?<><strong>{option.originalCurrency} {option.originalUnitPrice} / unit</strong><small>{currency} {option.convertedUnitPrice} / unit</small><small>{Number(option.availableQuantity)>=Number(allocation.requiredQuantity)?`Required total ${currency} ${option.convertedCost}`:`Partial: ${option.availableQuantity} quoted; ${allocation.requiredQuantity} required`}</small>{option.leadTime&&<small>Lead time: {option.leadTime}</small>}{options.length>1&&<small>{options.length} matching offers</small>}</>:<span className="comparison-price-state">{unpriced?'Missing price or currency':pendingByQuote.get(q.quote_id)?`Not confirmed · ${pendingByQuote.get(q.quote_id)} offers need review`:'Not quoted'}</span>}</td>})}<td>{best?<><strong>{best.supplier}</strong><small>{currency} {best.convertedCost} for required quantity</small></>:<span className="comparison-price-state">Not included in draft total — no confirmed full-quantity priced offer</span>}</td></tr>)}</tbody></table></div></div>
  <div className="received-summary"><strong>{preview.allocations.some(a=>a.status!=='covered')?'Incomplete allocation':(strategy?'Selected allocation':'Suggested allocation')+' · '+preview.totals.currency+' '+preview.totals.grandTotal}</strong><span>{preview.allocations.filter(a=>a.status!=='covered').length} items lack coverage</span><span>{preview.charges.length} supplier charges counted once each</span></div>{preview.allocations.filter(a=>a.status!=='covered').map(a=>{const item=itemBy.get(a.itemId);return <p className="intake-warning" key={a.itemId}>Item {item?.clientItemNumber} · {item?.description} · {a.requiredQuantity} {item?.uom} — Not included in draft total. {ignoredItems[a.itemId]?<>Ignored: {ignoredItems[a.itemId]} <button type="button" onClick={()=>restoreItem(a.itemId)}>Restore for review</button></>:<button type="button" onClick={()=>ignoreItem(a.itemId)}>Ignore for Now</button>}</p>})}<section id="item-assignments" className="comparison-assignments comparison-manual-items"><h3>Compare items yourself</h3>
  <p>Choose from full-quantity eligible offers. Recalculate the estimated landed cost as you change each selection.</p>
@@ -173,7 +259,7 @@ export default function QuotationComparison({requisitionId,onSaved}){
  {preview.allocations.map(a=>{
   const item=itemBy.get(a.itemId);
   const eligible=a.options.filter(o=>Number(o.availableQuantity)>=Number(a.requiredQuantity));
-  const pending=matches.filter(m=>!['matched','extra'].includes(m.status)&&(m.requisitionItemId||m.suggestedItemId)===a.itemId);
+  const pending=pendingOffers.filter(m=>(m.requisitionItemId||m.suggestedItemId)===a.itemId);
   return <tr key={a.itemId}>
    <td>{item?.clientItemNumber} · {item?.description}<small>Needed {a.requiredQuantity} {item?.uom}</small></td>
    <td>{eligible.length?eligible.map(o=>{
@@ -182,7 +268,9 @@ export default function QuotationComparison({requisitionId,onSaved}){
      <small>{o.originalCurrency} {o.originalUnitPrice} → {currency} {o.convertedUnitPrice} per unit · {currency} {o.convertedCost} for required quantity</small>
      <small>Quoted {o.availableQuantity} {quoted?.uom} · {match?.reason||'Confirmed match'}</small>{match?.reviewConflict?.length>0&&<small className="intake-warning">Reviewed conflict · {match.reviewConflict.map(x=>x.attribute).join(', ')}</small>}</div>
    }):'No eligible full-quantity offer'}
-   {pending.map(m=>{const quoted=lineBy.get(m.quotationLineId);return <div key={m.quotationLineId} className="intake-warning"><strong>{quoted?.supplier_name} · {statusLabel(m)}</strong><small>{quoted?.description}</small><small>{quoted?.quantity} {quoted?.uom}{quoted?.unit_price&&quoted?.currency?' · '+quoted.currency+' '+quoted.unit_price+' per unit':''} · {m.reason}</small></div>})}
+   {pending.map(m=><InlineOfferReview key={m.quotationLineId} match={m} line={lineBy.get(m.quotationLineId)} original={item}
+    items={data.items} assigned={assignedItemsForOffer(matches,m)} busy={busy} onReview={reviewOffer}/>)}
+
    </td>
    <td><select aria-label={'Supplier for '+item?.clientItemNumber} disabled={busy||!eligible.length} value={a.selectedLineId||''} onChange={async e=>{
     const next={...overrides},lineId=e.target.value;
@@ -192,9 +280,12 @@ export default function QuotationComparison({requisitionId,onSaved}){
     setStrategy('manual');setOverrides(next);setSelectedChoice(value.allocations.every(row=>row.status==='covered')?{available:true,total:value.totals.grandTotal,overrides:next,suppliers:[]}:null);
    }}><option value="">Use automatic selection</option>{eligible.map(o=><option key={o.lineId} value={o.lineId}>{o.supplier}</option>)}</select>
    {a.status!=='covered'&&<small>{ignoredItems[a.itemId]?'Ignored · '+ignoredItems[a.itemId]:'Excluded from draft total'}</small>}</td>
-   <td>{a.status}</td>
+   <td className="comparison-allocation-status">{a.status}</td>
   </tr>;
  })}
- </tbody></table></div></section><p className="rfq-guidance">{preview.limitations.join(' · ')}</p>{selectedChoice&&<div className="received-summary" role="status"><strong>Selected strategy: {strategy==='single'?'Complete single supplier':strategy==='manual'?'Manual item allocation':'Feasible supplier split'}</strong><span>{selectedChoice.suppliers?.map(s=>s.supplier).join(', ')||selectedChoice.supplier||[...new Set(preview.allocations.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))].join(', ')}</span><span>Items: {preview.allocations.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {currency} {selectedChoice.total}</span></div>}<div className="received-actions"><button type="button" className="intake-primary" disabled={busy||!selectedChoice||dirtyIds.length>0||!data.matchRevision||unresolved>0||preview.allocations.some(a=>a.status!=='covered')} onClick={allocate}>Finalize Comparison</button>{saveError&&<p role="alert" className="intake-error">{saveError}</p>}{procurementTestMode&&(preview.allocations.some(a=>a.status!=='covered')||matches.some(ignored))&&<button type="button" disabled={busy||dirtyIds.length>0||unresolved>0||preview.allocations.some(a=>a.status!=='covered'&&!ignoredItems[a.itemId])} onClick={continueTest}>Save Draft / Continue in Test Mode</button>}</div></>}
+ </tbody></table></div>
+ {pendingOffers.filter(m=>!(m.requisitionItemId||m.suggestedItemId)).map(m=><InlineOfferReview key={m.quotationLineId} match={m}
+  line={lineBy.get(m.quotationLineId)} items={data.items} assigned={assignedItemsForOffer(matches,m)} busy={busy} onReview={reviewOffer}/>)}
+ </section><p className="rfq-guidance">{preview.limitations.join(' · ')}</p>{selectedChoice&&<div className="received-summary" role="status"><strong>Selected strategy: {strategy==='single'?'Complete single supplier':strategy==='manual'?'Manual item allocation':'Feasible supplier split'}</strong><span>{selectedChoice.suppliers?.map(s=>s.supplier).join(', ')||selectedChoice.supplier||[...new Set(preview.allocations.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))].join(', ')}</span><span>Items: {preview.allocations.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {currency} {selectedChoice.total}</span></div>}<div id="comparison-finalization" className="received-actions"><button type="button" className="intake-primary" disabled={busy||Boolean(finalizationReason)} onClick={allocate}>Finalize Comparison</button>{finalizationReason&&<p className="rfq-guidance" role="status">{finalizationReason}</p>}{saveError&&<p role="alert" className="intake-error">{saveError}</p>}{procurementTestMode&&(preview.allocations.some(a=>a.status!=='covered')||matches.some(ignored))&&<button type="button" disabled={busy||dirtyIds.length>0||unresolved>0||preview.allocations.some(a=>a.status!=='covered'&&!ignoredItems[a.itemId])} onClick={continueTest}>Save Draft / Continue in Test Mode</button>}</div></>}
  </>}</section>;
 }
