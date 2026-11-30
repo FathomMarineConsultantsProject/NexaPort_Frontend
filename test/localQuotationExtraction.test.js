@@ -8,6 +8,11 @@ import {xlsxDocument} from '../src/workers/xlsxSource.js';
 import {extractSupplierQuotation} from '../src/workers/quotationNormalize.js';
 
 const fixture=new URL('../../tools/local_quotation_extraction/blackwoods-benchmark.json',import.meta.url);
+test('uniform source-backed prices populate the header currency without changing mixed currency',()=>{
+ const source={pageCount:1,currency:null,supplierName:'Fixture Supplier',lines:[{lineNumber:1,sourcePage:1,sourceEvidence:'USD 12.00',description:'Valve',quantity:'1',unit:'EA',currency:'USD',unitPrice:'12.00',lineTotal:'12.00'}],warnings:[],statedTotals:{total:'12.00'},charges:[],valid:true};
+ assert.equal(normalizeLocalQuotation(source).defaultCurrency,'USD');
+ assert.equal(normalizeLocalQuotation({...source,lines:[...source.lines,{...source.lines[0],lineNumber:2,currency:'EUR'}]}).defaultCurrency,'');
+});
 test('actual Blackwoods coordinates map to quotation editor and revision fields',{skip:!existsSync(fixture)},()=>{
  const source=JSON.parse(readFileSync(fixture));
  const quote=normalizeLocalQuotation({...source,supplierName:'J. Blackwood & Son Pty Ltd',quotationDate:'2026-11-17',expiryDate:'2026-12-17'});
