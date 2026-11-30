@@ -4,6 +4,38 @@ const sourceSignature = workspace => JSON.stringify({
   lines: workspace.lines.map(line => [line.id, line.revision_id]),
 });
 
+export const ignoredMatch = match => match.status==='uncertain'&&match.reason?.startsWith('Ignored for now:');
+export const needsMatchReview = match => !['matched','extra','alternative'].includes(match.status)&&!ignoredMatch(match);
+
+export function reviewMatches(matches, linesById, supplierId, showAllSuppliers) {
+  if (!supplierId||showAllSuppliers) return matches;
+  return matches.filter(match=>linesById.get(match.quotationLineId)?.quote_id===supplierId);
+}
+
+export function assignedItemsForOffer(matches, offer) {
+  return new Set(matches.filter(match=>match.quotationRevisionId===offer.quotationRevisionId
+    &&match.quotationLineId!==offer.quotationLineId&&match.status==='matched'&&match.requisitionItemId)
+    .map(match=>match.requisitionItemId));
+}
+
+export function availableMatchItems(items, assigned, selection) {
+  return items.filter(item=>item.id===selection||!assigned.has(item.id));
+}
+
+const normalized = value => String(value??'').normalize('NFKC').toLowerCase().trim();
+
+export function searchMatchItems(items, query) {
+  const terms=normalized(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return items;
+  const compact=value=>normalized(value).replace(/[^\p{L}\p{N}]/gu,'');
+  return items.filter(item=>{
+    const codes=[item.impaCode,item.impa,item.makerReference,item.manufacturerReference,item.partNumber];
+    const text=[item.clientItemNumber,item.description,...codes].map(normalized).join(' ');
+    const identifiers=codes.map(compact);
+    return terms.every(term=>text.includes(term)||Boolean(compact(term)&&identifiers.some(code=>code.includes(compact(term)))));
+  });
+}
+
 export async function analyzeQuotationComparison({requisitionId,currency,previous=null,dirtyIds=[],overrides={},requestKeyFor,onProgress},api){
   onProgress('Loading finalized quotations');
   const loaded=await api.getComparison(requisitionId);
@@ -29,8 +61,9 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
         throw new Error('A manual match correction did not persist. Reload before continuing.');
     }
   }
-  const validItems=new Set(workspace.items.map(item=>item.id)),validLines=new Set(workspace.lines.map(line=>line.id));
-  const validOverrides=Object.fromEntries(Object.entries(overrides).filter(([itemId,lineId])=>validItems.has(itemId)&&validLines.has(lineId)));
+  const validItems=new Set(workspace.items.map(item=>item.id));
+  const assignments=new Map(workspace.matches.filter(match=>match.status==='matched').map(match=>[match.quotationLineId,match.requisitionItemId]));
+  const validOverrides=Object.fromEntries(Object.entries(overrides).filter(([itemId,lineId])=>validItems.has(itemId)&&assignments.get(lineId)===itemId));
   onProgress('Refreshing published FX rates');
   const rates=await api.getComparisonRates(requisitionId,currency);
   onProgress('Calculating purchasing strategies');

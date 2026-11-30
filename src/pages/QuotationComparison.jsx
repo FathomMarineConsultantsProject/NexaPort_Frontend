@@ -1,27 +1,100 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
+import {createPortal} from 'react-dom';
+import {Check,ChevronDown} from 'lucide-react';
+import {portOptionIndex} from '../components/requests/requestPortState';
+import '../components/experts/CustomSelect.css';
 import {getComparison,getComparisonRates,getComparisonTestMode,previewComparison,saveComparisonMatches,saveComparisonRevision} from '../api/procurementIntakeApi';
-import {analyzeQuotationComparison} from './quotationAnalysis';
+import {analyzeQuotationComparison,assignedItemsForOffer,availableMatchItems,ignoredMatch as ignored,needsMatchReview,reviewMatches,searchMatchItems} from './quotationAnalysis';
 import {loadTestDraft,procurementTestMode,saveTestDraft} from './procurementTestDraft';
 const err=e=>e.response?.data?.message||e.message||'Comparison unavailable';
-const ignored=m=>m.status==='uncertain'&&m.reason?.startsWith('Ignored for now:');
 const statusLabel=m=>ignored(m)?'Ignored for draft':m.status==='matched'?(m.method==='automatic'?'Automatically matched':'Matched after review'):m.status==='extra'?'Confirmed extra':m.status==='alternative'?'Alternative':'Needs review';
 const analysisApi={getComparison,getComparisonRates,previewComparison,saveComparisonMatches};
-function MatchItemSelector({line,items,value,onChange}) {
- const [query,setQuery]=useState('');
- const filtered=items.filter(item=>item.id===value||`${item.clientItemNumber||''} ${item.description}`.toLowerCase().includes(query.trim().toLowerCase()));
- return <><input type="search" aria-label={`Search original items for line ${line?.source_order}`} placeholder="Search item or description" value={query} onChange={event=>setQuery(event.target.value)}/>
- <select aria-label={`Match ${line?.description}`} value={value||''} onChange={event=>onChange(event.target.value)}>
- <option value="">{filtered.length?'Select original item':'No items match the search'}</option>
- {filtered.map(item=><option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description}</option>)}
- </select></>;
+function MatchItemSelector({line,items,value,onChange,disabled}) {
+ const id=useId(),trigger=useRef(null),menu=useRef(null),search=useRef(null),activeOption=useRef(null);
+ const [open,setOpen]=useState(false),[query,setQuery]=useState(''),[active,setActive]=useState(-1),[position,setPosition]=useState(null);
+ const found=searchMatchItems(items,query);
+ const options=value&&!query.trim()?[{id:'',description:'Unassign item'},...found]:found;
+ const selected=items.find(item=>item.id===value);
+ const itemLabel=item=>item.clientItemNumber?item.clientItemNumber+' · '+item.description:item.description;
+ const contains=target=>Boolean(target&&(trigger.current?.contains(target)||menu.current?.contains(target)));
+ const close=(restoreFocus=false)=>{setOpen(false);setPosition(null);if(restoreFocus)trigger.current?.focus()};
+ const openMenu=key=>{
+  setQuery('');setActive(key?portOptionIndex(-1,key,items.length+(value?1:0)):-1);setOpen(true);
+ };
+ const choose=item=>{onChange(item.id||null);close(true)};
+ useLayoutEffect(()=>{
+  if(!open)return;
+  const place=event=>{
+   if(event?.type==='scroll'&&event.target instanceof Node&&menu.current?.contains(event.target))return;
+   const rect=trigger.current?.getBoundingClientRect();
+   if(!rect)return;
+   const viewport=document.documentElement.clientWidth;
+   const width=Math.min(viewport-16,Math.max(rect.width,320),460);
+   const below=window.innerHeight-rect.bottom-8,above=rect.top-8;
+   const opensAbove=below<220&&above>below;
+   setPosition({
+    left:Math.max(8,Math.min(rect.left,viewport-width-8)),width,
+    ...(opensAbove?{top:'auto',bottom:window.innerHeight-rect.top+4}:{top:rect.bottom+4}),
+    maxHeight:Math.min(300,Math.max(80,(opensAbove?above:below)-4)),
+   });
+  };
+  const dismiss=event=>{if(!trigger.current?.contains(event.target)&&!menu.current?.contains(event.target)){setOpen(false);setPosition(null)}};
+  place();
+  document.addEventListener('pointerdown',dismiss);
+  window.addEventListener('resize',place);
+  window.addEventListener('scroll',place,true);
+  return ()=>{
+   document.removeEventListener('pointerdown',dismiss);
+   window.removeEventListener('resize',place);
+   window.removeEventListener('scroll',place,true);
+  };
+ },[open]);
+ const ready=open&&Boolean(position);
+ useLayoutEffect(()=>{if(ready)search.current?.focus()},[ready]);
+ useEffect(()=>{activeOption.current?.scrollIntoView({block:'nearest'})},[active,ready]);
+ const keyDown=event=>{
+  if(event.key==='Escape'&&open){event.preventDefault();event.stopPropagation();close(true)}
+  else if(['ArrowDown','ArrowUp'].includes(event.key)){
+   event.preventDefault();
+   if(open)setActive(index=>portOptionIndex(index,event.key,options.length));
+   else openMenu(event.key);
+  }else if(open&&event.key==='Enter'&&event.target===search.current&&options.length){
+   event.preventDefault();choose(options[Math.min(Math.max(active,0),options.length-1)]);
+  }
+ };
+ return <div className="custom-select comparison-match-select" onKeyDown={keyDown}
+  onBlur={event=>{if(event.relatedTarget&&!contains(event.relatedTarget))close()}}>
+  <button type="button" ref={trigger} className="select-trigger" aria-label={'Match '+line?.description} aria-haspopup="listbox"
+   aria-expanded={open} aria-controls={ready?id+'-items':undefined} disabled={disabled} onClick={()=>open?close():openMenu()}>
+   <span>{selected?itemLabel(selected):'Select original item'}</span><ChevronDown size={16}/>
+  </button>
+  {ready&&createPortal(<div className="select-menu comparison-match-menu" ref={menu} style={position}>
+   <input ref={search} type="search" role="combobox" aria-label="Search original items" aria-autocomplete="list"
+    aria-expanded="true" aria-controls={id+'-items'} aria-activedescendant={options[active]?id+'-item-'+active:undefined}
+    placeholder="Item number, description, IMPA or reference" autoComplete="off" value={query}
+    onChange={event=>{setQuery(event.target.value);setActive(-1)}}/>
+   <ul role="listbox" aria-label="Available original items" id={id+'-items'}>
+    {options.map((item,index)=><li key={item.id} id={id+'-item-'+index} role="option" aria-selected={Boolean(value&&value===item.id)}
+     ref={active===index?activeOption:null} className={'select-option'+(active===index?' active':'')}
+     onMouseDown={event=>event.preventDefault()} onClick={()=>choose(item)}>
+     <span>{itemLabel(item)}</span>{value&&value===item.id&&<Check size={16}/>}
+    </li>)}
+   </ul>
+   {!options.length&&<p role="status">{query.trim()?'No items match the search.':'No unassigned items in this quotation.'}</p>}
+  </div>,document.body)}
+ </div>;
 }
 export default function QuotationComparison({requisitionId,onSaved}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[data,setData]=useState(null),[matches,setMatches]=useState([]),[currency,setCurrency]=useState('AUD'),[rates,setRates]=useState([]),[preview,setPreview]=useState(null),[overrides,setOverrides]=useState({}),[unresolvedOnly,setUnresolvedOnly]=useState(true),[strategy,setStrategy]=useState(''),[selectedChoice,setSelectedChoice]=useState(null),[selectedSupplierId,setSelectedSupplierId]=useState(''),[saveError,setSaveError]=useState(''),[dirtyIds,setDirtyIds]=useState([]),[ignoredItems,setIgnoredItems]=useState(()=>loadTestDraft(requisitionId)?.ignoredItems||{});
+ const [showAllSuppliers,setShowAllSuppliers]=useState(false);
  const requestKeyRef=useRef(null),saveKeyRef=useRef(null),busyRef=useRef(false);
  useEffect(()=>{let active=true;getComparison(requisitionId).then(value=>{if(!active)return;if(!value.comparison){if(value.hasSavedComparison)setError('Saved comparison is stale because the requisition, matches, or supplier quotation changed. Review and save a new comparison.');setData(value);setMatches(value.matches||[]);setOpen(true);return}setData(value);setMatches(value.matches);setCurrency(value.comparison.target_currency);setRates(value.comparison.fx_snapshot_json||[]);setOverrides(Object.fromEntries((value.comparison.allocation_json||[]).filter(row=>row.selectedLineId).map(row=>[row.itemId,row.selectedLineId])));setOpen(true)}).catch(e=>{if(active)setError(err(e))});return()=>{active=false}},[requisitionId]);
- const analyze=async()=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');let stage='Analysis';try{const result=await analyzeQuotationComparison({requisitionId,currency,previous:data?{data,matches}:null,dirtyIds,overrides,requestKeyFor:fingerprint=>{if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};return requestKeyRef.current.key},onProgress:value=>{stage=value;setProgress(value)}},analysisApi);setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setStrategy('');setSelectedChoice(null);setOpen(true);const choice=selectedSupplierId&&result.preview.strategies?.single?.find(row=>row.quoteId===selectedSupplierId);if(choice?.available){const chosen=await previewComparison(requisitionId,{targetCurrency:currency,rates:result.rates,overrides:choice.overrides});if(chosen.allocations.every(a=>a.status==='covered')&&chosen.totals.grandTotal===choice.total){setPreview(chosen);setOverrides(choice.overrides);setStrategy('single');setSelectedChoice(choice);setTimeout(()=>document.querySelector('#item-assignments')?.scrollIntoView({behavior:'smooth',block:'start'}),0)}}setNotice(choice?choice.available?`${choice.supplier} selected. Review the item prices and finalize the comparison before preparing a client quotation.`:`${choice.supplier} cannot cover every item: ${choice.reason}`:`${result.matches.filter(m=>m.status==='matched').length} offers matched; ${result.matches.filter(m=>!['matched','alternative','extra'].includes(m.status)).length} need review.`)}catch(e){setError(`${stage}: ${err(e)}`)}finally{setProgress('');setBusy(false);busyRef.current=false}};
- const editMatch=(lineId,change)=>{setMatches(old=>old.map(m=>m.quotationLineId===lineId?{...m,...change,reviewed:true,method:'manual'}:m));setDirtyIds(old=>old.includes(lineId)?old:[...old,lineId]);setPreview(null)};
- const choose=(lineId,itemId)=>editMatch(lineId,{requisitionItemId:itemId||null,status:itemId?'matched':'uncertain',reason:itemId?'Manual item correction':'Manual match cleared'});
+ const analyze=async()=>{if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');let stage='Analysis';try{const result=await analyzeQuotationComparison({requisitionId,currency,previous:data?{data,matches}:null,dirtyIds,overrides,requestKeyFor:fingerprint=>{if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};return requestKeyRef.current.key},onProgress:value=>{stage=value;setProgress(value)}},analysisApi);setData(result.workspace);setMatches(result.matches);setRates(result.rates);setPreview(result.preview);setOverrides(result.overrides);setDirtyIds([]);setStrategy('');setSelectedChoice(null);setOpen(true);const choice=selectedSupplierId&&result.preview.strategies?.single?.find(row=>row.quoteId===selectedSupplierId);if(choice?.available){const chosen=await previewComparison(requisitionId,{targetCurrency:currency,rates:result.rates,overrides:choice.overrides});if(chosen.allocations.every(a=>a.status==='covered')&&chosen.totals.grandTotal===choice.total){setPreview(chosen);setOverrides(choice.overrides);setStrategy('single');setSelectedChoice(choice);setTimeout(()=>document.querySelector('#item-assignments')?.scrollIntoView({behavior:'smooth',block:'start'}),0)}}setNotice(choice?choice.available?`${choice.supplier} selected. Review the item prices and finalize the comparison before preparing a client quotation.`:`${choice.supplier} cannot cover every item: ${choice.reason}`:`${result.matches.filter(m=>m.status==='matched').length} offers matched; ${reviewMatches(result.matches,new Map(result.workspace.lines.map(line=>[line.id,line])),selectedSupplierId,showAllSuppliers).filter(needsMatchReview).length} need review.`)}catch(e){setError(`${stage}: ${err(e)}`)}finally{setProgress('');setBusy(false);busyRef.current=false}};
+ const editMatch=(lineId,change)=>{if(busyRef.current)return;setNotice('');setSaveError('');setMatches(old=>old.map(m=>m.quotationLineId===lineId?{...m,...change,reviewed:true,method:'manual'}:m));setDirtyIds(old=>old.includes(lineId)?old:[...old,lineId]);setPreview(null)};
+ const choose=(match,itemId)=>{
+  if(itemId===match.requisitionItemId&&['matched','alternative'].includes(match.status))return;
+  editMatch(match.quotationLineId,{requisitionItemId:itemId||null,status:match.status==='alternative'?'alternative':itemId?'matched':'uncertain',reason:itemId?'Manual item correction':'Manual match cleared'});
+ };
  const markExtra=lineId=>editMatch(lineId,{requisitionItemId:null,status:'extra',reason:'Confirmed not in original requisition'});
  const restoreLine=lineId=>editMatch(lineId,{requisitionItemId:null,status:'uncertain',reason:'Restored for review'});
  const ignoreItem=itemId=>{const reason=window.prompt('Reason for excluding this original item from the draft total');if(reason?.trim())setIgnoredItems(old=>({...old,[itemId]:reason.trim().slice(0,450)}))};
@@ -30,7 +103,11 @@ export default function QuotationComparison({requisitionId,onSaved}){
  const calculate=async next=>{setBusy(true);setError('');setSaveError('');try{const value=await previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:next});setPreview(value);return value}catch(e){setSaveError(err(e));return null}finally{setBusy(false)}};
  const select=async(name,choice)=>{if(!choice?.available||busyRef.current)return;busyRef.current=true;setBusy(true);setSaveError('');try{const value=await previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:choice.overrides});if(value.allocations.some(a=>a.status!=='covered')||value.totals.grandTotal!==choice.total)throw Error('Selected strategy and calculated total differ. Analyze again before finalizing.');setPreview(value);setOverrides(choice.overrides);setStrategy(name);setSelectedChoice(choice);saveKeyRef.current=null}catch(e){setSaveError(err(e));setSelectedChoice(null);setStrategy('')}finally{setBusy(false);busyRef.current=false}};
  const allocate=async()=>{if(busyRef.current||!selectedChoice)return;busyRef.current=true;setBusy(true);setSaveError('');const fingerprint=JSON.stringify({matchRevision:data.matchRevision,currency,rates,overrides});if(saveKeyRef.current?.fingerprint!==fingerprint)saveKeyRef.current={fingerprint,key:crypto.randomUUID()};try{const value=await saveComparisonRevision(requisitionId,{requestKey:saveKeyRef.current.key,matchRevisionId:data.matchRevision,targetCurrency:currency,rates,overrides,strategy});const loaded=await getComparison(requisitionId);if(loaded.comparison?.id!==value.id)throw Error('The comparison was saved but its revision could not be verified. Reload the page before retrying.');setData(loaded);setMatches(loaded.matches);setRates(loaded.comparison.fx_snapshot_json||[]);setNotice(`Comparison revision ${value.revision_number} finalized · ${value.target_currency} ${value.totals_json?.grandTotal}`);saveKeyRef.current=null;onSaved?.();setTimeout(()=>document.querySelector('#client-quotation')?.scrollIntoView({behavior:'smooth'}),0)}catch(e){setSaveError(err(e))}finally{setBusy(false);busyRef.current=false}};
- const lineBy=new Map(data?.lines.map(l=>[l.id,l])||[]),itemBy=new Map(data?.items.map(i=>[i.id,i])||[]),unresolved=matches.filter(m=>!['matched','extra','alternative'].includes(m.status)&&!ignored(m)).length;
+ const lineBy=new Map(data?.lines.map(l=>[l.id,l])||[]),itemBy=new Map(data?.items.map(i=>[i.id,i])||[]),unresolved=matches.filter(needsMatchReview).length;
+ const preferredSupplier=data?.quotes.find(quote=>quote.quote_id===selectedSupplierId);
+ const scopedMatches=reviewMatches(matches,lineBy,selectedSupplierId,showAllSuppliers);
+ const reviewCount=scopedMatches.filter(needsMatchReview).length;
+ const preferredComplete=preview?.strategies?.single?.some(row=>row.quoteId===selectedSupplierId&&row.available);
  const savedAllocation=data?.comparison?.allocation_json||[],savedSupplierNames=[...new Set(savedAllocation.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))];
  const coveredItems=new Set(matches.filter(m=>m.status==='matched').map(m=>m.requisitionItemId));
  const missingBySupplier=(data?.quotes||[]).map(q=>{const owned=matches.filter(m=>lineBy.get(m.quotationLineId)?.quote_id===q.quote_id),covered=new Set(owned.filter(m=>['matched','alternative'].includes(m.status)).map(m=>m.requisitionItemId));return {name:q.supplier_name,covered:covered.size,missing:data.items.filter(i=>!covered.has(i.id)),pending:owned.filter(m=>!['matched','extra','alternative'].includes(m.status)).length}});
@@ -44,11 +121,38 @@ export default function QuotationComparison({requisitionId,onSaved}){
   return {allocation,item,best};
  })||[];
  return <section id="quote-comparison" className="intake-section quote-comparison"><div className="intake-table-head"><div><h2>Compare &amp; price</h2><p>Match finalized supplier quotations and compare feasible purchasing choices.</p></div><div className="comparison-analyze-controls"><label>Currency <select aria-label="Comparison currency" value={currency} disabled={busy} onChange={e=>{setCurrency(e.target.value);setRates([]);setPreview(null)}}>{['AUD','USD','EUR','JPY','GBP','SGD'].map(c=><option key={c}>{c}</option>)}</select></label><button type="button" className="intake-primary" disabled={busy} onClick={analyze}>{busy?progress||'Analyzing…':'Analyze & Compare Quotations'}</button></div></div>
- <div id="manual-compare" className="comparison-manual-start"><div><h3>Choose a supplier</h3><p>Review one supplier’s prices against every requested item. Confirm the allocation before preparing a client quotation.</p></div><label>Supplier<select aria-label="Supplier to review" value={selectedSupplierId} disabled={busy||!data?.quotes?.length} onChange={e=>setSelectedSupplierId(e.target.value)}><option value="">Select supplier</option>{(data?.quotes||[]).map(q=><option key={q.quote_id} value={q.quote_id}>{q.supplier_name}</option>)}</select></label><button type="button" className="intake-primary" disabled={busy||!selectedSupplierId} onClick={analyze}>{busy?progress||'Reviewing…':'Review supplier prices'}</button>{data&&!data.quotes.length&&<p className="comparison-manual-empty">Finalize a supplier quotation to compare its items.</p>}</div>
+ <div id="manual-compare" className="comparison-manual-start"><div><h3>Choose a supplier</h3><p>Review one supplier’s prices against every requested item. Confirm the allocation before preparing a client quotation.</p></div><label>Supplier<select aria-label="Supplier to review" value={selectedSupplierId} disabled={busy||!data?.quotes?.length} onChange={e=>{setSelectedSupplierId(e.target.value);setShowAllSuppliers(false)}}><option value="">Select supplier</option>{(data?.quotes||[]).map(q=><option key={q.quote_id} value={q.quote_id}>{q.supplier_name}</option>)}</select></label><button type="button" className="intake-primary" disabled={busy||!selectedSupplierId} onClick={analyze}>{busy?progress||'Reviewing…':preferredComplete?'Continue with '+preferredSupplier.supplier_name:'Review supplier prices'}</button>{data&&!data.quotes.length&&<p className="comparison-manual-empty">Finalize a supplier quotation to compare its items.</p>}</div>
   {error&&<p className="intake-error" role="alert">{error}</p>}{notice&&<p className="intake-notice" role="status">{notice}</p>}
  {open&&data&&<><div className="received-summary"><strong>{data.items.length} original items</strong><span>{data.quotes.length} suppliers</span><span>{coveredItems.size}/{data.items.length} items covered</span><span>{unresolved} genuine exceptions</span></div>
  <div className="comparison-coverage"><strong>Confirmed coverage by supplier</strong>{missingBySupplier.map(q=><details key={q.name}><summary>{q.name}: {q.covered}/{data.items.length} confirmed · {q.missing.length} not yet confirmed{q.pending?` · ${q.pending} offers awaiting review`:''}</summary><p>{q.missing.length?`Original item numbers without a confirmed offer: ${q.missing.map(i=>i.clientItemNumber).join(', ')}${q.pending?`. Review ${q.pending} supplier offers before treating these as unquoted.`:''}`:'All original items have a confirmed offer.'}</p></details>)}</div>
- <details className="comparison-exceptions"><summary>Needs Review · {unresolved}{dirtyIds.length?` · ${dirtyIds.length} unsaved corrections`:''}</summary><label><input type="checkbox" checked={!unresolvedOnly} onChange={e=>setUnresolvedOnly(!e.target.checked)}/> Show all offers</label>{unresolvedOnly&&unresolved===0?<p>All offers are matched, alternatives, or confirmed extras.</p>:<div className="intake-table-wrap"><table><thead><tr><th>Supplier offer</th><th>State</th><th>Original item</th><th>Evidence and suggestions</th></tr></thead><tbody>{matches.filter(m=>!unresolvedOnly||!['matched','extra','alternative'].includes(m.status)&&!ignored(m)).map(m=>{const l=lineBy.get(m.quotationLineId);return <tr key={m.quotationLineId}><td>{l?.supplier_name}: {l?.description}<small>{l?.quantity} {l?.uom}</small></td><td>{statusLabel(m)}</td><td><MatchItemSelector line={l} items={data.items} value={m.requisitionItemId} onChange={value=>choose(m.quotationLineId,value)}/>{!m.requisitionItemId&&<button type="button" onClick={()=>markExtra(m.quotationLineId)}>Mark extra product</button>}{m.requisitionItemId&&<select aria-label={`Offer type ${l?.description}`} value={m.status} onChange={e=>editMatch(m.quotationLineId,{status:e.target.value,reason:'Manual offer classification'})}><option value="matched">Quoted item</option><option value="alternative">Alternative</option></select>}{ignored(m)&&<button type="button" onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button>}</td><td><small>{m.reason}; score {m.score}/100</small>{m.status!=='matched'&&m.candidates?.length>0&&<small>Suggestions: {m.candidates.map(c=>`${itemBy.get(c.itemId)?.clientItemNumber||""} ${itemBy.get(c.itemId)?.description||""} (${c.reason||c.score})`).join(', ')}</small>}</td></tr>})}</tbody></table></div>}</details>
+ <details className="comparison-exceptions">
+  <summary>Needs Review · {reviewCount}{dirtyIds.length?' · '+dirtyIds.length+' unsaved corrections':''}</summary>
+  <div className="comparison-review-controls">
+   {preferredSupplier&&<label><input type="checkbox" checked={showAllSuppliers} onChange={e=>setShowAllSuppliers(e.target.checked)}/> Show all suppliers</label>}
+   <label><input type="checkbox" checked={!unresolvedOnly} onChange={e=>setUnresolvedOnly(!e.target.checked)}/> Show all offers</label>
+   {dirtyIds.length>0&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Save &amp; Continue</button>}
+   {!dirtyIds.length&&preferredSupplier&&(preferredComplete||!reviewCount)&&<button type="button" className="intake-primary" disabled={busy} onClick={analyze}>Continue with {preferredSupplier.supplier_name}</button>}
+  </div>
+  {unresolvedOnly&&!reviewCount?<p>{preferredSupplier&&!showAllSuppliers?'No offers need review for '+preferredSupplier.supplier_name+'.':'All offers are matched, alternatives, or confirmed extras.'}</p>:
+   <div className="intake-table-wrap"><table><thead><tr><th>Supplier offer</th><th>State</th><th>Original item</th><th>Evidence and suggestions</th></tr></thead>
+    <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsMatchReview(m)).map(m=>{
+     const l=lineBy.get(m.quotationLineId),assigned=assignedItemsForOffer(matches,m);
+     const available=availableMatchItems(data.items,assigned,m.requisitionItemId);
+     return <tr key={m.quotationLineId}>
+      <td>{l?.supplier_name}: {l?.description}<small>{l?.quantity} {l?.uom}</small></td>
+      <td>{statusLabel(m)}</td>
+      <td><MatchItemSelector line={l} items={available} value={m.requisitionItemId} disabled={busy} onChange={value=>choose(m,value)}/>
+       {!m.requisitionItemId&&<button type="button" disabled={busy} onClick={()=>markExtra(m.quotationLineId)}>Mark extra product</button>}
+       {m.requisitionItemId&&<select aria-label={'Offer type '+l?.description} value={m.status} disabled={busy} onChange={e=>editMatch(m.quotationLineId,{status:e.target.value,reason:'Manual offer classification'})}>
+        <option value="matched" disabled={assigned.has(m.requisitionItemId)}>Quoted item</option><option value="alternative">Alternative</option>
+       </select>}
+       {ignored(m)&&<button type="button" disabled={busy} onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button>}
+      </td>
+      <td><small>{m.reason}; score {m.score}/100</small>{m.status!=='matched'&&m.candidates?.length>0&&<small>Suggestions: {m.candidates.map(c=>(itemBy.get(c.itemId)?.clientItemNumber||'')+' '+(itemBy.get(c.itemId)?.description||'')+' ('+(c.reason||c.score)+')').join(', ')}</small>}</td>
+     </tr>;
+    })}</tbody>
+   </table></div>}
+ </details>
  <details><summary>Quotation line → original item mappings</summary>{matches.map(m=>{const line=lineBy.get(m.quotationLineId),item=itemBy.get(m.requisitionItemId);return <p key={m.quotationLineId}>{line?.supplier_name} line {line?.source_order}: {line?.description} → {item?`item ${item.clientItemNumber} · ${item.description}`:'No original item'} ({statusLabel(m)})</p>})}</details>
  {matches.some(ignored)&&<details><summary>Ignored offers · {matches.filter(ignored).length}</summary>{matches.filter(ignored).map(m=><p key={m.quotationLineId}>{lineBy.get(m.quotationLineId)?.description} — {m.reason} <button type="button" onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button></p>)}</details>}
  {rates.length>0&&<p className="rfq-guidance">{rates.map(r=>`${r.base}→${r.quote} ${r.rate} · ${r.provider} ${r.effectiveDate}${r.stale?' (stale)':''}`).join(' | ')}</p>}{rates.length>0&&<details><summary>Administrator FX override</summary>{rates.map((r,index)=><div key={r.base}><label>{r.base} to {r.quote} rate<input value={r.rate} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,rate:e.target.value,override:true}:x));setPreview(null)}}/></label><label>Reason<input value={r.reason||''} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,reason:e.target.value,override:true}:x));setPreview(null)}}/></label></div>)}</details>}
