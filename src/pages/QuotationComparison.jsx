@@ -5,6 +5,7 @@ import {portOptionIndex} from '../components/requests/requestPortState';
 import '../components/experts/CustomSelect.css';
 import {getComparison,getComparisonRates,getComparisonTestMode,previewComparison,saveComparisonMatches,saveComparisonRevision} from '../api/procurementIntakeApi';
 import {analyzeQuotationComparison,assignedItemsForOffer,availableMatchItems,ignoredMatch as ignored,needsMatchReview,reviewMatches,searchMatchItems} from './quotationAnalysis';
+import {saveManualOffer} from '../services/quotationOfferEntry';
 import {loadTestDraft,procurementTestMode,saveTestDraft} from './procurementTestDraft';
 const err=e=>e.response?.data?.message||e.message||'Comparison unavailable';
 const statusLabel=m=>ignored(m)?'Ignored for draft':m.status==='matched'?(m.method==='automatic'?'Automatically matched':'Matched after review'):m.status==='extra'?'Confirmed extra':m.status==='alternative'?'Alternative':'Needs review';
@@ -85,6 +86,7 @@ function MatchItemSelector({line,items,value,onChange,disabled}) {
  </div>;
 }
 const excludedOffer=match=>match.reviewed&&match.status==='uncertain'&&match.reason==='Excluded from purchasing selection';
+const unmatchedOffer=match=>match.status==='extra'&&!match.reviewed&&match.method==='review'&&match.reason!=='Supplier identified an unsolicited offer';
 const requiresReview=match=>needsMatchReview(match)&&!excludedOffer(match);
 const fullCoverage=preview=>Boolean(preview?.allocations.length)&&preview.allocations.every(a=>a.status==='covered');
 const confirmConflict=(match,itemId)=>match.candidates?.find(c=>c.itemId===itemId)?.conflict
@@ -111,7 +113,43 @@ function InlineOfferReview({match,line,original,items,assigned,busy,onReview}){
  </details>;
 }
 
-export default function QuotationComparison({requisitionId,onSaved}){
+const commercialFields=[['description','Quoted product description'],['quantity','Quoted quantity'],['uom','Quoted unit'],['unitPrice','Quoted unit price'],['currency','Quoted currency'],['statedLineTotal','Quoted line total']];
+const quotedValues=line=>({description:line?.description||'',quantity:String(line?.quantity??''),uom:line?.uom||'',
+ unitPrice:String(line?.unit_price??''),currency:line?.currency||'',statedLineTotal:String(line?.stated_line_total??'')});
+
+function ManualOfferEditor({match,line,original,workspace,matches,busy,onReview}){
+ const [expanded,setExpanded]=useState(false),[itemId,setItemId]=useState(original?.id||null);
+ const [quoteId,setQuoteId]=useState(line?.quote_id||''),[fields,setFields]=useState(()=>quotedValues(line)),[quotationTotal,setQuotationTotal]=useState('');
+ const item=workspace.items.find(row=>row.id===itemId),quote=workspace.quotes.find(q=>q.quote_id===quoteId);
+ const assigned=assignedItemsForOffer(matches,match||{quotationRevisionId:quote?.revision_id});
+ const alternative=match?.status==='alternative'||line?.is_alternative===true;
+ const conflict=match&&(confirmConflict(match,itemId)||(match.purchasingBlocker&&itemId===match.requisitionItemId));
+ const changed=!line||quotationTotal!==''||Object.entries(quotedValues(line)).some(([field,value])=>fields[field]!==value);
+ const complete=Boolean(quote&&item&&!assigned.has(item.id)&&!conflict&&fields.description.trim()&&fields.quantity.trim()&&fields.uom.trim()&&fields.unitPrice.trim()&&/^[A-Z]{3}$/.test(fields.currency));
+ const confirm=()=>{
+  const change={status:'matched',requisitionItemId:item.id,reason:alternative?'Alternative approved after comparing quoted and required specifications':'Manually confirmed against the supplier quotation'};
+  const commercial=changed?{quoteId,fields:{...fields,statedLineTotal:fields.statedLineTotal||null},quotationTotal,totalCurrency:fields.currency}:null;
+  onReview(match,change,commercial);
+ };
+ return <div className="comparison-inline-review">
+  {match&&!match.purchasingBlocker&&match.status!=='conflict'&&!alternative&&<p>Could not match product. Add manually.</p>}
+  {match&&(match.status==='conflict'||match.purchasingBlocker||alternative)&&<p className="intake-warning">{match.purchasingBlocker||match.reason||'Supplier marked an alternative.'}</p>}
+  {line&&<small><strong>Quoted</strong> {line.supplier_name} · {line.description}</small>}
+  {!expanded?<button type="button" disabled={busy} onClick={()=>setExpanded(true)}>Add manually</button>:<>
+   {!line&&<label>Supplier quotation<select value={quoteId} disabled={busy} onChange={e=>setQuoteId(e.target.value)}><option value="">Choose supplier</option>{workspace.quotes.map(q=><option key={q.quote_id} value={q.quote_id}>{q.supplier_name}</option>)}</select></label>}
+   <small><strong>Original</strong> {item?.clientItemNumber} {item?.description||'Choose an original requisition product'}</small>
+   <MatchItemSelector line={line||{description:'new quoted product'}} items={availableMatchItems(workspace.items,assigned,itemId)} value={itemId} onChange={setItemId} disabled={busy}/>
+   <div className="received-fields">{commercialFields.map(([key,label])=><label key={key}>{label}<input disabled={busy} value={fields[key]} maxLength={key==='currency'?3:undefined}
+    onChange={e=>setFields(old=>({...old,[key]:key==='currency'?e.target.value.toUpperCase():e.target.value}))}/></label>)}
+   {changed&&<label>Revised quoted grand total (if printed)<input disabled={busy} value={quotationTotal} onChange={e=>setQuotationTotal(e.target.value)}/></label>}</div>
+   {conflict&&<small className="intake-warning">Choose a compatible product before confirming.</small>}
+   {item&&assigned.has(item.id)&&<small>This item is already assigned for this quotation.</small>}
+   <div className="comparison-review-controls"><button type="button" className="intake-primary" disabled={busy||!complete} onClick={confirm}>{alternative?'Approve alternative and continue':'Confirm & Continue'}</button><button type="button" disabled={busy} onClick={()=>setExpanded(false)}>Cancel</button></div>
+  </>}
+ </div>;
+}
+
+export default function QuotationComparison({requisitionId,onSaved,supportsDirectQuotationEntry=false}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[data,setData]=useState(null),[matches,setMatches]=useState([]),[currency,setCurrency]=useState('AUD'),[rates,setRates]=useState([]),[preview,setPreview]=useState(null),[overrides,setOverrides]=useState({}),[unresolvedOnly,setUnresolvedOnly]=useState(true),[strategy,setStrategy]=useState(''),[selectedChoice,setSelectedChoice]=useState(null),[selectedSupplierId,setSelectedSupplierId]=useState(''),[saveError,setSaveError]=useState(''),[dirtyIds,setDirtyIds]=useState([]),[ignoredItems,setIgnoredItems]=useState(()=>loadTestDraft(requisitionId)?.ignoredItems||{});
  const [showAllSuppliers,setShowAllSuppliers]=useState(false);
  const requestKeyRef=useRef(null),saveKeyRef=useRef(null),busyRef=useRef(false);
@@ -120,11 +158,21 @@ export default function QuotationComparison({requisitionId,onSaved}){
   if(busyRef.current)return;
   busyRef.current=true;setBusy(true);setError('');setSaveError('');setNotice('');
   let stage='Analysis';
-  const nextMatches=inlineEdit?matches.map(m=>m.quotationLineId===inlineEdit.lineId?{...m,...inlineEdit.change,method:'manual',reviewed:true}:m):matches;
-  const nextDirty=inlineEdit?[...new Set([...dirtyIds,inlineEdit.lineId])]:dirtyIds;
-  if(inlineEdit){setMatches(nextMatches);setDirtyIds(nextDirty)}
+  const reviewOnly=inlineEdit&&!inlineEdit.commercial;
+  const nextMatches=reviewOnly?matches.map(m=>m.quotationLineId===inlineEdit.lineId?{...m,...inlineEdit.change,method:'manual',reviewed:true}:m):matches;
+  const nextDirty=reviewOnly?[...new Set([...dirtyIds,inlineEdit.lineId])]:dirtyIds;
+  if(reviewOnly){setMatches(nextMatches);setDirtyIds(nextDirty)}
   try{
-   const result=await analyzeQuotationComparison({requisitionId,currency,previous:data?{data,matches:nextMatches}:null,dirtyIds:nextDirty,overrides,requestKeyFor:fingerprint=>{
+   let previous=data?{data,matches:nextMatches}:null,reviewDirty=nextDirty,savedOverrides=overrides;
+   if(inlineEdit?.commercial){
+    if(dirtyIds.length)throw Error('Save the other pending corrections first.');
+    stage='Saving quoted product';setProgress(stage);
+    const lineMap=await saveManualOffer(requisitionId,{...data,matches},inlineEdit.match,inlineEdit.change,inlineEdit.commercial);
+    setPreview(null);
+    savedOverrides=Object.fromEntries(Object.entries(overrides).map(([item,line])=>[item,lineMap.get(line)]).filter(([,line])=>line));
+    previous=null;reviewDirty=[];
+   }
+   const result=await analyzeQuotationComparison({requisitionId,currency,previous,dirtyIds:reviewDirty,overrides:savedOverrides,requestKeyFor:fingerprint=>{
     if(requestKeyRef.current?.fingerprint!==fingerprint)requestKeyRef.current={fingerprint,key:crypto.randomUUID()};
     return requestKeyRef.current.key;
    },onProgress:value=>{stage=value;setProgress(value)}},analysisApi);
@@ -149,11 +197,11 @@ export default function QuotationComparison({requisitionId,onSaved}){
     const pending=reviewMatches(result.matches,refreshedLines,selectedSupplierId,showAllSuppliers).filter(requiresReview);
     setNotice(result.matches.filter(m=>m.status==='matched').length+' offers matched; '+pending.length+' need review.');
    }
-  }catch(e){setError(stage+': '+err(e))}
+  }catch(e){if(e.quotationSaved){setPreview(null);setSelectedChoice(null)}setError(stage+': '+err(e))}
   finally{setProgress('');setBusy(false);busyRef.current=false}
  };
  const analyze=()=>refreshComparison();
- const reviewOffer=(match,change)=>refreshComparison({lineId:match.quotationLineId,change});
+ const reviewOffer=(match,change,commercial=null)=>refreshComparison({lineId:match?.quotationLineId,match,change,commercial});
  const editMatch=(lineId,change)=>{if(busyRef.current)return;setNotice('');setSaveError('');setMatches(old=>old.map(m=>m.quotationLineId===lineId?{...m,...change,reviewed:true,method:'manual'}:m));setDirtyIds(old=>old.includes(lineId)?old:[...old,lineId]);setPreview(null)};
  const choose=(match,itemId)=>{
   if(itemId===match.requisitionItemId&&['matched','alternative'].includes(match.status))return;
@@ -184,8 +232,9 @@ export default function QuotationComparison({requisitionId,onSaved}){
  };
  const lineBy=new Map(data?.lines.map(l=>[l.id,l])||[]),itemBy=new Map(data?.items.map(i=>[i.id,i])||[]),unresolved=matches.filter(requiresReview).length;
  const preferredSupplier=data?.quotes.find(quote=>quote.quote_id===selectedSupplierId);
+ const needsManualEntry=match=>requiresReview(match)||supportsDirectQuotationEntry&&(unmatchedOffer(match)||ignored(match));
  const scopedMatches=reviewMatches(matches,lineBy,selectedSupplierId,showAllSuppliers);
- const reviewCount=scopedMatches.filter(requiresReview).length;
+ const reviewCount=scopedMatches.filter(needsManualEntry).length;
  const preferredComplete=preview?.strategies?.single?.some(row=>row.quoteId===selectedSupplierId&&row.available);
  const savedAllocation=data?.comparison?.allocation_json||[],savedSupplierNames=[...new Set(savedAllocation.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))];
  const coveredItems=new Set(matches.filter(m=>m.status==='matched').map(m=>m.requisitionItemId));
@@ -194,12 +243,16 @@ export default function QuotationComparison({requisitionId,onSaved}){
  const supplierQuotes=data?.quotes||[];
  const pendingByQuote=new Map(supplierQuotes.map(q=>[q.quote_id,matches.filter(m=>lineBy.get(m.quotationLineId)?.quote_id===q.quote_id&&!['matched','alternative','extra'].includes(m.status)).length]));
  const hasPendingOffers=matches.some(m=>(needsMatchReview(m)||m.purchasingBlocker)&&!excludedOffer(m));
- const pendingOffers=matches.filter(m=>m.purchasingBlocker||!['matched','extra'].includes(m.status)&&!ignored(m));
+ const pendingOffers=matches.filter(m=>supportsDirectQuotationEntry&&(unmatchedOffer(m)||ignored(m))||m.purchasingBlocker||!['matched','extra'].includes(m.status)&&!ignored(m));
  const uncovered=preview?.allocations.filter(row=>row.status!=='covered')||[];
  const finalizationReason=dirtyIds.length?'Save your offer corrections before finalizing.':
   !data?.matchRevision?'Save the current match review before finalizing.':
   preview?.finalizationBlock||(uncovered.length?'Select a full-quantity eligible offer for item '+(itemBy.get(uncovered[0].itemId)?.clientItemNumber||uncovered[0].itemId)+'.':
   !selectedChoice?'Select a complete single supplier, a feasible split, or a manual allocation.':'');
+ const offerEditor=(match,item)=>supportsDirectQuotationEntry
+  ?<ManualOfferEditor key={match?.quotationLineId||'new-'+item.id} match={match} line={lineBy.get(match?.quotationLineId)} original={item} workspace={data} matches={matches} busy={busy} onReview={reviewOffer}/>
+  :<InlineOfferReview key={match.quotationLineId} match={match} line={lineBy.get(match.quotationLineId)} original={item}
+    items={data.items} assigned={assignedItemsForOffer(matches,match)} busy={busy} onReview={reviewOffer}/>;
  const priceRows=preview?.allocations.map(allocation=>{
   const item=itemBy.get(allocation.itemId);
   const feasible=allocation.options.filter(option=>Number(option.availableQuantity)>=Number(allocation.requiredQuantity));
@@ -212,7 +265,7 @@ export default function QuotationComparison({requisitionId,onSaved}){
  {open&&data&&<><div className="received-summary"><strong>{data.items.length} original items</strong><span>{data.quotes.length} suppliers</span><span>{coveredItems.size}/{data.items.length} items covered</span><span>{unresolved} genuine exceptions</span></div>
  <div className="comparison-coverage"><strong>Confirmed coverage by supplier</strong>{missingBySupplier.map(q=><details key={q.name}><summary>{q.name}: {q.covered}/{data.items.length} confirmed · {q.missing.length} not yet confirmed{q.pending?` · ${q.pending} offers awaiting review`:''}</summary><p>{q.missing.length?`Original item numbers without a confirmed offer: ${q.missing.map(i=>i.clientItemNumber).join(', ')}${q.pending?`. Review ${q.pending} supplier offers before treating these as unquoted.`:''}`:'All original items have a confirmed offer.'}</p></details>)}</div>
  <details className="comparison-exceptions">
-  <summary>Needs Review · {reviewCount}{dirtyIds.length?' · '+dirtyIds.length+' unsaved corrections':''}</summary>
+  <summary>{supportsDirectQuotationEntry?'Unmatched products':'Needs Review'} · {reviewCount}{dirtyIds.length?' · '+dirtyIds.length+' unsaved corrections':''}</summary>
   <div className="comparison-review-controls">
    {preferredSupplier&&<label><input type="checkbox" checked={showAllSuppliers} onChange={e=>setShowAllSuppliers(e.target.checked)}/> Show all suppliers</label>}
    <label><input type="checkbox" checked={!unresolvedOnly} onChange={e=>setUnresolvedOnly(!e.target.checked)}/> Show all offers</label>
@@ -221,18 +274,18 @@ export default function QuotationComparison({requisitionId,onSaved}){
   </div>
   {unresolvedOnly&&!reviewCount?<p>{preferredSupplier&&!showAllSuppliers?'No offers need review for '+preferredSupplier.supplier_name+'.':'All offers are matched, alternatives, or confirmed extras.'}</p>:
    <div className="intake-table-wrap"><table><thead><tr><th>Supplier offer</th><th>State</th><th>Original item</th><th>Evidence and suggestions</th></tr></thead>
-    <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsMatchReview(m)).map(m=>{
+    <tbody>{scopedMatches.filter(m=>!unresolvedOnly||needsManualEntry(m)).map(m=>{
      const l=lineBy.get(m.quotationLineId),assigned=assignedItemsForOffer(matches,m);
      const available=availableMatchItems(data.items,assigned,m.requisitionItemId);
      return <tr key={m.quotationLineId}>
       <td>{l?.supplier_name}: {l?.description}<small>{l?.quantity} {l?.uom}</small></td>
       <td>{statusLabel(m)}</td>
-      <td><MatchItemSelector line={l} items={available} value={m.requisitionItemId} disabled={busy} onChange={value=>choose(m,value)}/>
+      <td>{supportsDirectQuotationEntry&&needsManualEntry(m)?offerEditor(m,itemBy.get(m.requisitionItemId||m.suggestedItemId)):<><MatchItemSelector line={l} items={available} value={m.requisitionItemId} disabled={busy} onChange={value=>choose(m,value)}/>
        {!m.requisitionItemId&&<button type="button" disabled={busy} onClick={()=>markExtra(m.quotationLineId)}>Mark extra product</button>}
        {m.requisitionItemId&&<select aria-label={'Offer type '+l?.description} value={m.status} disabled={busy} onChange={e=>editMatch(m.quotationLineId,{status:e.target.value,reason:'Manual offer classification'})}>
         <option value="matched" disabled={assigned.has(m.requisitionItemId)}>Quoted item</option><option value="alternative">Alternative</option>
        </select>}
-       {ignored(m)&&<button type="button" disabled={busy} onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button>}
+       {ignored(m)&&<button type="button" disabled={busy} onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button>}</>}
       </td>
       <td><small>{m.reason}; score {m.score}/100</small>{m.status!=='matched'&&m.candidates?.length>0&&<small>Suggestions: {m.candidates.map(c=>(itemBy.get(c.itemId)?.clientItemNumber||'')+' '+(itemBy.get(c.itemId)?.description||'')+' ('+(c.reason||c.score)+')').join(', ')}</small>}</td>
      </tr>;
@@ -240,14 +293,14 @@ export default function QuotationComparison({requisitionId,onSaved}){
    </table></div>}
  </details>
  <details><summary>Quotation line → original item mappings</summary>{matches.map(m=>{const line=lineBy.get(m.quotationLineId),item=itemBy.get(m.requisitionItemId);return <p key={m.quotationLineId}>{line?.supplier_name} line {line?.source_order}: {line?.description} → {item?`item ${item.clientItemNumber} · ${item.description}`:'No original item'} ({statusLabel(m)})</p>})}</details>
- {matches.some(ignored)&&<details><summary>Ignored offers · {matches.filter(ignored).length}</summary>{matches.filter(ignored).map(m=><p key={m.quotationLineId}>{lineBy.get(m.quotationLineId)?.description} — {m.reason} <button type="button" onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button></p>)}</details>}
+ {!supportsDirectQuotationEntry&&matches.some(ignored)&&<details><summary>Ignored offers · {matches.filter(ignored).length}</summary>{matches.filter(ignored).map(m=><p key={m.quotationLineId}>{lineBy.get(m.quotationLineId)?.description} — {m.reason} <button type="button" onClick={()=>restoreLine(m.quotationLineId)}>Restore for review</button></p>)}</details>}
  {rates.length>0&&<p className="rfq-guidance">{rates.map(r=>`${r.base}→${r.quote} ${r.rate} · ${r.provider} ${r.effectiveDate}${r.stale?' (stale)':''}`).join(' | ')}</p>}{rates.length>0&&<details><summary>Administrator FX override</summary>{rates.map((r,index)=><div key={r.base}><label>{r.base} to {r.quote} rate<input value={r.rate} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,rate:e.target.value,override:true}:x));setPreview(null)}}/></label><label>Reason<input value={r.reason||''} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,reason:e.target.value,override:true}:x));setPreview(null)}}/></label></div>)}</details>}
  {data.comparison&&<div className="received-summary" role="status"><strong>Finalized comparison · revision {data.comparison.revision_number}</strong><span>{savedSupplierNames.length===1?'Complete single supplier':'Supplier split'} · {savedSupplierNames.join(', ')}</span><span>Items: {savedAllocation.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {data.comparison.target_currency} {data.comparison.totals_json?.grandTotal}</span></div>}
  {data.comparison&&<div className="comparison-price-sheet"><h3>{data.comparison.totals_json?.strategy==='split'?'Saved feasible split':data.comparison.totals_json?.strategy==='single'?'Saved single supplier':'Saved allocation'}</h3><div className="intake-table-wrap"><table><thead><tr><th>Original item</th><th>Supplier</th><th>Quantity</th><th>Unit price</th><th>Converted total</th></tr></thead><tbody>{savedAllocation.map(a=>{const item=itemBy.get(a.itemId),line=lineBy.get(a.selectedLineId);return <tr key={a.itemId}><td>{item?.clientItemNumber} · {item?.description}</td><td>{line?.supplier_name||'Unavailable'}</td><td>{a.requiredQuantity} {item?.uom}</td><td>{a.selectedPrice?.originalCurrency||line?.currency} {a.selectedPrice?.originalUnitPrice||line?.unit_price}</td><td>{data.comparison.target_currency} {a.selectedPrice?.convertedCost||'—'}</td></tr>})}</tbody></table></div>{(data.comparison.totals_json?.charges||[]).map((c,i)=><p key={i}>{c.kind}: {data.comparison.target_currency} {c.amount}</p>)}</div>}
  {preview&&<><div className="comparison-strategies"><article><h3>Cheapest complete single supplier</h3>{bestSingle?<><strong>{bestSingle.supplier} · {currency} {bestSingle.total}</strong><p>All {data.items.length} items and quantities, including that supplier’s charges.</p><button type="button" className={strategy==='single'?'intake-primary':''} disabled={busy} onClick={()=>select('single',bestSingle)}>Select complete supplier</button></>:<p>Unavailable: {comparisonStrategies.single.map(s=>`${s.supplier}: ${s.missingItems?.join(', ')||s.reason}`).join(' · ')||'No supplier covers every required item and quantity.'}</p>}<details><summary>Supplier ranking and charges</summary>{comparisonStrategies.single.map(s=><p key={s.quoteId}>{s.supplier}: {s.available?`${currency} ${s.total} total, including charges`:s.reason}</p>)}</details></article><article><h3>Lowest estimated feasible split</h3>{split?.available?<><strong>{currency} {split.total}</strong><p>{split.suppliers.length} suppliers · {split.estimatedSavings===null?'No complete single-supplier comparison':`${split.estimatedSavings.startsWith("-")?"Additional cost":"Estimated savings"} ${currency} ${split.estimatedSavings.replace(/^-/,"")}`}</p><button type="button" className={strategy==='split'?'intake-primary':''} disabled={busy} onClick={()=>select('split',split)}>Select estimated split</button><details><summary>Supplier allocations and charges</summary>{split.suppliers.map(s=><p key={s.quoteId}>{s.supplier}: {s.itemCount} items ({s.itemNumbers.join(', ')}) · items {currency} {s.items} + charges {currency} {s.charges} = {currency} {s.total}</p>)}</details></>:<p>{split?.reason||'No complete feasible combination.'}</p>}</article></div><p className="rfq-guidance">Estimated recommendation. {comparisonStrategies.limitation} {split?.method||''}</p>{hasPendingOffers&&<p className="rfq-guidance">Recommendations use currently eligible offers. Reviewing other offers may change the lowest cost.</p>}
  <p><a href="#item-assignments">Compare items yourself</a>{selectedChoice&&<> · <a href="#comparison-finalization">Review finalization</a></>}</p>
  <div className="comparison-price-sheet"><div className="comparison-price-head"><h3>Product prices</h3><p>Original supplier prices and converted prices use the FX snapshots above. Totals include the required quantity where offered in full; supplier charges appear in the strategy totals.</p></div><div className="intake-table-wrap"><table><thead><tr><th>Original item</th>{supplierQuotes.map(q=><th key={q.quote_id}>{q.supplier_name}</th>)}<th>Lowest valid item offer</th></tr></thead><tbody>{priceRows.map(({allocation,item,best})=><tr key={allocation.itemId}><td><strong>{item?.clientItemNumber} · {item?.description}</strong><small>Required {allocation.requiredQuantity} {item?.uom}</small></td>{supplierQuotes.map(q=>{const options=allocation.options.filter(option=>option.quoteId===q.quote_id).sort((a,b)=>Number(a.convertedCost)-Number(b.convertedCost));const option=options.find(candidate=>Number(candidate.availableQuantity)>=Number(allocation.requiredQuantity))||options[0];const quoted=matches.filter(m=>m.requisitionItemId===allocation.itemId&&lineBy.get(m.quotationLineId)?.quote_id===q.quote_id);const unpriced=quoted.some(m=>{const line=lineBy.get(m.quotationLineId);return !line?.unit_price||!line?.currency});return <td key={q.quote_id} className={best?.lineId===option?.lineId?'comparison-best-price':''}>{option?<><strong>{option.originalCurrency} {option.originalUnitPrice} / unit</strong><small>{currency} {option.convertedUnitPrice} / unit</small><small>{Number(option.availableQuantity)>=Number(allocation.requiredQuantity)?`Required total ${currency} ${option.convertedCost}`:`Partial: ${option.availableQuantity} quoted; ${allocation.requiredQuantity} required`}</small>{option.leadTime&&<small>Lead time: {option.leadTime}</small>}{options.length>1&&<small>{options.length} matching offers</small>}</>:<span className="comparison-price-state">{unpriced?'Missing price or currency':pendingByQuote.get(q.quote_id)?`Not confirmed · ${pendingByQuote.get(q.quote_id)} offers need review`:'Not quoted'}</span>}</td>})}<td>{best?<><strong>{best.supplier}</strong><small>{currency} {best.convertedCost} for required quantity</small></>:<span className="comparison-price-state">Not included in draft total — no confirmed full-quantity priced offer</span>}</td></tr>)}</tbody></table></div></div>
- <div className="received-summary"><strong>{preview.allocations.some(a=>a.status!=='covered')?'Incomplete allocation':(strategy?'Selected allocation':'Suggested allocation')+' · '+preview.totals.currency+' '+preview.totals.grandTotal}</strong><span>{preview.allocations.filter(a=>a.status!=='covered').length} items lack coverage</span><span>{preview.charges.length} supplier charges counted once each</span></div>{preview.allocations.filter(a=>a.status!=='covered').map(a=>{const item=itemBy.get(a.itemId);return <p className="intake-warning" key={a.itemId}>Item {item?.clientItemNumber} · {item?.description} · {a.requiredQuantity} {item?.uom} — Not included in draft total. {ignoredItems[a.itemId]?<>Ignored: {ignoredItems[a.itemId]} <button type="button" onClick={()=>restoreItem(a.itemId)}>Restore for review</button></>:<button type="button" onClick={()=>ignoreItem(a.itemId)}>Ignore for Now</button>}</p>})}<section id="item-assignments" className="comparison-assignments comparison-manual-items"><h3>Compare items yourself</h3>
+ <div className="received-summary"><strong>{preview.allocations.some(a=>a.status!=='covered')?'Incomplete allocation':(strategy?'Selected allocation':'Suggested allocation')+' · '+preview.totals.currency+' '+preview.totals.grandTotal}</strong><span>{preview.allocations.filter(a=>a.status!=='covered').length} items lack coverage</span><span>{preview.charges.length} supplier charges counted once each</span></div>{preview.allocations.filter(a=>a.status!=='covered').map(a=>{const item=itemBy.get(a.itemId);return <p className="intake-warning" key={a.itemId}>Item {item?.clientItemNumber} · {item?.description} · {a.requiredQuantity} {item?.uom} — Not included in draft total. {ignoredItems[a.itemId]?<>Ignored: {ignoredItems[a.itemId]} <button type="button" onClick={()=>restoreItem(a.itemId)}>Restore for review</button></>:!supportsDirectQuotationEntry&&<button type="button" onClick={()=>ignoreItem(a.itemId)}>Ignore for Now</button>}</p>})}<section id="item-assignments" className="comparison-assignments comparison-manual-items"><h3>Compare items yourself</h3>
  <p>Choose from full-quantity eligible offers. Recalculate the estimated landed cost as you change each selection.</p>
  {strategy==='manual'&&<div className="received-summary" role="status">
   <strong>Manual allocation · {currency} {preview.totals.grandTotal}</strong>
@@ -268,8 +321,8 @@ export default function QuotationComparison({requisitionId,onSaved}){
      <small>{o.originalCurrency} {o.originalUnitPrice} → {currency} {o.convertedUnitPrice} per unit · {currency} {o.convertedCost} for required quantity</small>
      <small>Quoted {o.availableQuantity} {quoted?.uom} · {match?.reason||'Confirmed match'}</small>{match?.reviewConflict?.length>0&&<small className="intake-warning">Reviewed conflict · {match.reviewConflict.map(x=>x.attribute).join(', ')}</small>}</div>
    }):'No eligible full-quantity offer'}
-   {pending.map(m=><InlineOfferReview key={m.quotationLineId} match={m} line={lineBy.get(m.quotationLineId)} original={item}
-    items={data.items} assigned={assignedItemsForOffer(matches,m)} busy={busy} onReview={reviewOffer}/>)}
+   {pending.map(m=>offerEditor(m,item))}
+   {supportsDirectQuotationEntry&&!eligible.length&&!pending.length&&offerEditor(null,item)}
 
    </td>
    <td><select aria-label={'Supplier for '+item?.clientItemNumber} disabled={busy||!eligible.length} value={a.selectedLineId||''} onChange={async e=>{
@@ -284,8 +337,7 @@ export default function QuotationComparison({requisitionId,onSaved}){
   </tr>;
  })}
  </tbody></table></div>
- {pendingOffers.filter(m=>!(m.requisitionItemId||m.suggestedItemId)).map(m=><InlineOfferReview key={m.quotationLineId} match={m}
-  line={lineBy.get(m.quotationLineId)} items={data.items} assigned={assignedItemsForOffer(matches,m)} busy={busy} onReview={reviewOffer}/>)}
+ {pendingOffers.filter(m=>!(m.requisitionItemId||m.suggestedItemId)).map(m=>offerEditor(m))}
  </section><p className="rfq-guidance">{preview.limitations.join(' · ')}</p>{selectedChoice&&<div className="received-summary" role="status"><strong>Selected strategy: {strategy==='single'?'Complete single supplier':strategy==='manual'?'Manual item allocation':'Feasible supplier split'}</strong><span>{selectedChoice.suppliers?.map(s=>s.supplier).join(', ')||selectedChoice.supplier||[...new Set(preview.allocations.map(a=>lineBy.get(a.selectedLineId)?.supplier_name).filter(Boolean))].join(', ')}</span><span>Items: {preview.allocations.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {currency} {selectedChoice.total}</span></div>}<div id="comparison-finalization" className="received-actions"><button type="button" className="intake-primary" disabled={busy||Boolean(finalizationReason)} onClick={allocate}>Finalize Comparison</button>{finalizationReason&&<p className="rfq-guidance" role="status">{finalizationReason}</p>}{saveError&&<p role="alert" className="intake-error">{saveError}</p>}{procurementTestMode&&(preview.allocations.some(a=>a.status!=='covered')||matches.some(ignored))&&<button type="button" disabled={busy||dirtyIds.length>0||unresolved>0||preview.allocations.some(a=>a.status!=='covered'&&!ignoredItems[a.itemId])} onClick={continueTest}>Save Draft / Continue in Test Mode</button>}</div></>}
  </>}</section>;
 }

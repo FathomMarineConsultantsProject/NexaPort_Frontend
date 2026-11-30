@@ -5,17 +5,15 @@ const lineFields=['sourceOrder','supplierLineNumber','clientItemNumber','descrip
  'makerReference','quantity','uom','currency','unitPrice','statedLineTotal','lineDiscount','leadTime',
  'availability','sourcePage','sourceSheet','sourceEvidence','reviewStatus','isAlternative'];
 
-export function structuredQuotationPayload(draft,{requestKey,supplierName,directoryContactId,rfqId,finalize}){
+export function structuredQuotationPayload(draft,{requestKey,supplierName,directoryContactId,rfqId,finalize,expectedRevisionId}){
  const reviewProtocol = draft.reviewProtocolVersion===2;
  return {
   requestKey,
   supplierName:supplierName.trim(),
   directoryContactId:directoryContactId||null,
   rfqId:rfqId||null,
-  filename:draft.filename,
-  mimeType:draft.mimeType,
-  byteSize:draft.byteSize,
-  sha256:draft.sha256,
+  ...(draft.sourceKind?{sourceKind:draft.sourceKind}:{filename:draft.filename,mimeType:draft.mimeType,byteSize:draft.byteSize,sha256:draft.sha256}),
+  ...(expectedRevisionId?{expectedRevisionId}:{}),
   supplierQuotationReference:draft.supplierQuotationReference||null,
   ...(draft.rfqReference?{sourceRfqReference:draft.rfqReference}:{}),
   quotationDate:draft.quotationDate||null,

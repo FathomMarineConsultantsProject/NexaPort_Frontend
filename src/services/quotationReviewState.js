@@ -7,12 +7,13 @@ export function rowValidationErrors(row, defaultCurrency) {
  const quantity=money(row.quantity), price=money(row.unitPrice), total=money(row.statedLineTotal);
  const discount=money(row.lineDiscount);
  if(!row.description?.trim())errors.push('Description is missing');
- const priced=hasPricing(row);
+ const manuallyEntered=row.sourceEvidence==='Manual quotation product';
+ const priced=manuallyEntered||hasPricing(row);
  if(priced&&!row.uom?.trim()&&row.reviewConfirmed!==true)errors.push('Unit is missing');
  if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Enter a three-letter currency code');
  if(quantity===null||quantity<=0n||!/^\d+(?:\.\d{1,3})?$/.test(row.quantity||''))errors.push('Quantity must be positive with at most three decimal places');
  if(priced&&price===null)errors.push('Enter a valid unit price');
- if(priced&&total===null)errors.push('Enter the printed line total');
+ if(priced&&total===null&&(!manuallyEntered||Boolean(row.statedLineTotal)))errors.push('Enter the printed line total');
  if(row.lineDiscount && discount===null)errors.push('Enter a valid discount');
  if(quantity!==null&&price!==null&&total!==null){
   const gross=(quantity*price+5000n)/10000n;
