@@ -3,7 +3,7 @@ import {mergeQuotationReview} from './mergeQuotationReview.js';
 import {activeWarnings,financialIssues,rowValidationErrors} from './quotationReviewState.js';
 
 const canonical = value => String(value ?? '').trim().toLowerCase().replace(/\s+/g, ' ');
-const quoteFields = ['description','quantity','uom','unitPrice','statedLineTotal','lineDiscount','makerReference','impaCode','currency'];
+const quoteFields = ['description','quantity','uom','unitPrice','statedLineTotal','lineDiscount','makerReference','impaCode','currency','leadTime'];
 const requestFields = ['description','quantity','uom','makerReference','impaCode','notes'];
 const populated = value => value !== null && value !== undefined && value !== '';
 
@@ -11,12 +11,16 @@ const sourceIdentity = row => row.sourceEvidence?.match(/\bPT[0-9a-f]{20}:T\d+\b
 const productTokens = value => canonical(value).normalize('NFKC').match(/[\p{L}\p{N}]+/gu) || [];
 const productIdentity = row => [...new Set(productTokens([row.description, row.makerReference].filter(Boolean).join(' ')))].sort().join(' ');
 
+const explicitReplacement=(old,row)=>Boolean(row.replacesMakerReference&&row.makerReference
+ && canonical(old.makerReference)===canonical(row.replacesMakerReference)
+ && (canonical(old.description)===canonical(row.description)
+     || sourceIdentity(old)&&sourceIdentity(old)===sourceIdentity(row)));
 function sameProduct(a,b){
  const description = canonical(a.description);
  const reference = productTokens(a.makerReference).join(' ');
  const otherReference = productTokens(b.makerReference).join(' ');
  const identity = productIdentity(a);
- if(reference && otherReference && reference!==otherReference)return false;
+ if(reference && otherReference && reference!==otherReference)return explicitReplacement(a,b);
  return Boolean(description && description===canonical(b.description)
   || reference && reference===otherReference
   || identity && identity===productIdentity(b));
@@ -57,6 +61,7 @@ function mergeRows(existing, incoming, key, fields, locked, newRow){
   if(locked(old)||!sameProduct(old,row))continue;
   const additions=Object.fromEntries(fields.filter(field=>!populated(old[field])&&populated(row[field]))
    .map(field=>[field,row[field]]));
+  if(explicitReplacement(old,row))additions.makerReference=row.makerReference;
   if(Object.keys(additions).length || (identity && !sourceIdentity(old))){
    const evidence=identity ? [source,old.sourceEvidence] : [old.sourceEvidence,source];
    updates[index]={...old,...additions,sourceEvidence:[...new Set(evidence.filter(Boolean))].join(' | ').slice(0,600)};
@@ -72,9 +77,23 @@ export function quotationNeedsPaste(draft){
   ['NO_QUOTATION_LINES','TABLE_HEADER_MISSING','OCR_REQUIRED','MISSING_FIELD','MISSING_TOTAL','REQUIRED_FIELDS_MISSING'].includes(warning.code));
 }
 
+function mergeCommercialTerms(previous, incoming){
+ if(!populated(previous))return incoming;
+ const before=canonical(previous), extra=canonical(incoming);
+ if(!extra||before.includes(extra))return previous;
+ if(extra.includes(before))return incoming;
+ const tax=/\b(gst|vat|tax)\s+(exclusive|inclusive)\b/gi;
+ const older=new Map([...previous.matchAll(tax)].map(match=>[canonical(match[1]),canonical(match[2])]));
+ if([...incoming.matchAll(tax)].some(match=>older.has(canonical(match[1]))&&older.get(canonical(match[1]))!==canonical(match[2])))return previous;
+ return (previous.trim()+'\n'+incoming.trim()).slice(0,3000);
+}
 export function mergePastedQuotation(baseline, response){
  const candidate=normalizeLocalQuotation(response);
  const fields=mergeQuotationReview({...baseline,lines:[]},{...candidate,lines:[]});
+ if(baseline.manualCommercialTerms)fields.commercialTerms=baseline.commercialTerms;
+ else if(candidate.metadataEvidence.commercialTerms){
+  fields.commercialTerms=mergeCommercialTerms(baseline.commercialTerms,candidate.commercialTerms);
+ }
  const lines=mergeRows(baseline.lines,candidate.lines,'supplierLineNumber',quoteFields,
   row=>row.reviewConfirmed===true||row.reviewStatus==='corrected',
   (row,previous)=>({...row,sourceOrder:Math.max(0,...previous.map(r=>r.sourceOrder))+1,sourcePage:null,

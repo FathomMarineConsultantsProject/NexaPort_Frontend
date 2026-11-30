@@ -63,3 +63,25 @@ test('a locked row saved before source identities were added is matched by its c
  const next=mergePastedQuotation({lines:[row],warnings:[],charges:[]},response([proposal]));
  assert.deepEqual(next.lines,[row]);
 });
+
+test('cited email corrections update an unconfirmed offer and keep freight and commercial details',()=>{
+ const existing={sourceOrder:1,description:'Motor coupling',makerReference:'BC-223',sourceEvidence:'PT0123456789abcdefabcd:T1 original estimate'};
+ const incoming={lines:[{lineNumber:1,sourcePage:1,description:'Motor coupling',supplierPartNumber:'RC-440',
+  replacesSupplierPartNumber:'BC-223',unit:'unit',quantity:null,unitPrice:'20',lineTotal:null,
+  sourceEvidence:'PT0123456789abcdefabcd:T1 Correct product code RC-440'}],
+  pageCount:1,warnings:[],statedTotals:{},currency:'AUD',extractionMethod:'pasted-text-ai-v1',
+  commercialTerms:'GST exclusive. Dispatch is next week.',
+  metadataEvidence:{commercialTerms:'Price AUD 20 plus GST per unit. Dispatch is next week.'},
+  charges:[{kind:'freight',amount:'40',currency:'AUD',sourcePage:1,sourceCells:['T6','T7'],sourceEvidence:'The freight will be AUD 40 plus GST.'}]};
+ const baseline={lines:[existing],warnings:[],charges:[],commercialTerms:'Payment: net 30'};
+ const quote=mergePastedQuotation(baseline,incoming);
+ assert.equal(quote.lines.length,1);
+ assert.equal(quote.lines[0].makerReference,'RC-440');
+ assert.equal(quote.lines[0].unitPrice,'20');
+ assert.equal(quote.lines[0].quantity,undefined);
+ assert.deepEqual(quote.charges.map(c=>[c.kind,c.amount,c.currency]),[['freight','40','AUD']]);
+ assert.match(quote.commercialTerms,/net 30[\s\S]*GST exclusive[\s\S]*next week/);
+ assert.equal(mergePastedQuotation(quote,incoming).charges.length,1);
+ assert.equal(mergePastedQuotation({...baseline,manualCommercialTerms:true,lines:[{...existing,reviewConfirmed:true}]},incoming).lines[0].makerReference,'BC-223');
+ assert.equal(mergePastedQuotation({...baseline,manualCommercialTerms:true},incoming).commercialTerms,baseline.commercialTerms);
+});
