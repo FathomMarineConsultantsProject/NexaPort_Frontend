@@ -335,7 +335,7 @@ function RequisitionChat({ caseId, onActivity }) {
   const sourcePath = id => casePath + '/sources/' + id + '/download';
   const comparison = record?.comparison && (
     <PilotQuoteComparison comparison={record.comparison} casePath={casePath}
-      onComparison={updateComparison} onError={setError} renderDownload={renderSourceDownload} />
+      onComparison={updateComparison} renderDownload={renderSourceDownload} />
   );
   return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
     <header><h2>{record?.title || 'Requisition'}</h2></header>

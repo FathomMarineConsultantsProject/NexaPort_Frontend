@@ -1,4 +1,4 @@
-import { memo, useState } from 'react';
+import { memo, useRef, useState } from 'react';
 import api from '../api/axiosClient.js';
 
 const shown = value => value == null || value === '' ? 'Not supplied' : value;
@@ -8,7 +8,7 @@ const reference = offer => [offer.filename, offer.sourcePage ? 'page ' + offer.s
   offer.supplier_line_number ? 'item ' + offer.supplier_line_number : 'row ' + (offer.sourceRow == null ? offer.source_order : offer.sourceRow + 1),
   offer.sourceCells?.join(', ')].filter(Boolean).join(' · ');
 
-function OfferRow({ offer, items, save, busy, renderDownload }) {
+function OfferRow({ offer, items, save, busy, canApproveAlternatives, decisionError, renderDownload }) {
   function match(event) {
     const value = event.target.value;
     if (value) save(offer.id, { action: 'match', itemId: value === 'extra' ? null : value });
@@ -19,16 +19,17 @@ function OfferRow({ offer, items, save, busy, renderDownload }) {
   const value = offer.linkStatus === 'extra' ? 'extra' :
     eligibleItems.some(item => item.id === offer.itemId) ? offer.itemId : '';
   const linkLabel = {
-    buyer_link:'Saved buyer link',
+    buyer_link: selected && 'Match saved to item ' + selected.clientItemNumber,
     automatic:'Automatic link',
     extra:'Buyer marked extra',
     saved_link_unavailable:'Saved buyer link unavailable for this request',
     unresolved:'Unresolved',
   }[offer.linkStatus] || 'Unresolved';
-  const reasons = offer.blockers.filter(reason => !offer.sharedBlockers?.includes(reason));
+  const reasons = offer.alternativeApproval ? offer.blockers :
+    offer.blockers.filter(reason => reason !== 'Alternative awaiting approval' && !offer.sharedBlockers?.includes(reason));
   return <tr>
     <td><strong>{offer.supplier}</strong><br />{offer.description}
-      {(offer.is_alternative || offer.match.status === 'alternative') && <div>Supplier alternative</div>}
+      {offer.alternative && <div>{offer.alternativeApproval ? 'Buyer-approved alternative' : 'Supplier alternative'}</div>}
       <small>{reference(offer)} {renderDownload(offer.sourceId, offer.filename)}</small>
       {offer.sourceEvidence && <details><summary>Source evidence</summary>{offer.sourceEvidence}</details>}
     </td>
@@ -42,9 +43,11 @@ function OfferRow({ offer, items, save, busy, renderDownload }) {
         {offer.fx.quote} {shown(offer.convertedTotal)}
         {offer.convertedQuantity && ' for ' + Number(offer.convertedQuantity) + ' ' + (offer.uom || 'units')}</div>}</td>
     <td>Availability: {shown(offer.availability)}<br />Delivery: {shown(offer.delivery)}</td>
-    <td>{linkLabel}{selected && ' · item ' + selected.clientItemNumber + ' · ' + selected.description}
+    <td><div aria-live="polite">{linkLabel}{selected && (offer.linkStatus === 'buyer_link' ?
+        ' · ' + selected.description : ' · item ' + selected.clientItemNumber + ' · ' + selected.description)}
+      {offer.alternative && !offer.alternativeApproval && <div>Alternative awaiting approval</div>}</div>
       {suggested && suggested.id !== offer.itemId && <div>System suggestion · item {suggested.clientItemNumber} · {suggested.description}</div>}
-      {offer.match.reason && <small>{offer.match.reason}</small>}
+      {!offer.alternativeApproval && offer.match.reason && <small>{offer.match.reason}</small>}
       {offer.catalogueEvidence && <details><summary>Catalogue evidence</summary>
         <div>{offer.catalogueEvidence.product}</div>
         {!!offer.catalogueEvidence.identifiers?.length && <small>{offer.catalogueEvidence.identifiers.map(item => item.display_value).join(', ')}</small>}
@@ -57,10 +60,19 @@ function OfferRow({ offer, items, save, busy, renderDownload }) {
           {eligibleItems.map(item => <option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description}</option>)}
         </select>
       </label>
+      {canApproveAlternatives && offer.alternative && offer.linkStatus === 'buyer_link' && selected &&
+        (offer.alternativeApproval ?
+          <button type="button" disabled={busy} onClick={() => save(offer.id, { action: 'undo_alternative', itemId: selected.id })}>Undo approval</button> :
+          <button type="button" disabled={busy} onClick={() => save(offer.id, { action: 'approve_alternative', itemId: selected.id })}>
+            Approve alternative for item {selected.clientItemNumber}
+          </button>)}
       <button type="button" disabled={busy} onClick={() => save(offer.id, { action: 'exclude' })}>Exclude from comparison</button></>}
+      {decisionError && <p role="alert">{decisionError}</p>}
     </td>
     <td>{reasons.length ? <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul> :
-      offer.blockers.length ? '—' : 'Comparable on the recorded item basis'}</td>
+      !offer.blockers.length && 'Comparable on the recorded item basis'}
+      {offer.alternativeApproval && offer.chargesPending && <div>Review charges or order terms before comparing order totals.</div>}
+    </td>
   </tr>;
 }
 
@@ -86,16 +98,20 @@ function FxSnapshot({ comparison }) {
   </section>;
 }
 
-function PilotQuoteComparison({ comparison, casePath, onComparison, onError, renderDownload }) {
-  const { items, offers, quotes, revisionId } = comparison;
+function PilotQuoteComparison({ comparison, casePath, onComparison, renderDownload }) {
+  const { items, offers, quotes, revisionId, canApproveAlternatives } = comparison;
   const [busy, setBusy] = useState(false);
+  const [decisionError, setDecisionError] = useState(null);
+  const itemEvidence = useRef(null);
   async function save(offerId, decision) {
     setBusy(true);
+    setDecisionError(null);
     try {
       const { data } = await api.patch(casePath + '/comparison/offers/' + offerId, { ...decision, revisionId });
       onComparison(data.data);
+      if (decision.action === 'approve_alternative' && itemEvidence.current) itemEvidence.current.open = true;
     } catch (error) {
-      onError(error.response?.data?.message || 'Could not save the offer decision.');
+      setDecisionError({ offerId, message: error.response?.data?.message || 'Could not save the offer decision.' });
     } finally {
       setBusy(false);
     }
@@ -113,7 +129,8 @@ function PilotQuoteComparison({ comparison, casePath, onComparison, onError, ren
       <thead><tr><th>Supplier and offer</th><th>Quantity / unit</th><th>Price</th>
         <th>Availability / delivery</th><th>Request link</th><th>Compatibility and cost limits</th></tr></thead>
       <tbody>{rows.map(offer => <OfferRow key={offer.id} {...{
-        offer, items, save, busy, renderDownload,
+        offer, items, save, busy, canApproveAlternatives, renderDownload,
+        decisionError: decisionError?.offerId === offer.id ? decisionError.message : null,
       }} />)}</tbody>
     </table></div>;
   }
@@ -145,7 +162,7 @@ function PilotQuoteComparison({ comparison, casePath, onComparison, onError, ren
         {!!quote.warnings?.length && <ul>{quote.warnings.map((warning, index) => <li key={index}>{warning.message}</li>)}</ul>}
       </li>)}</ul>
     </details>
-    <details>
+    <details ref={itemEvidence}>
       <summary>Item comparison and source evidence</summary>
       {items.map(item => <section key={item.id}>
       <h4>Item {item.clientItemNumber} · {item.description}</h4>
