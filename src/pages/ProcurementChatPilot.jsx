@@ -30,6 +30,9 @@ function documentAnswerOrigin(question) {
   return 'Answer origin unavailable';
 }
 
+const attachmentRole = purpose => purpose === 'quotation' ? 'Supplier quotation' : 'RFQ';
+const attachmentStatus = { saved:'Saved', read:'Read', partially_read:'Partially read', failed:'Failed' };
+
 const errorText = error => error.response?.data?.message || error.message || 'Request failed';
 
 function comparisonDiagnosticsEnabled() {
@@ -213,15 +216,14 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
 function RequisitionChat({ caseId, onActivity }) {
   const [record, setRecord] = useState(null);
   const [text, setText] = useState('');
-  const [file, setFile] = useState(null);
-  const [attachmentPurpose, setAttachmentPurpose] = useState('auto');
-  const [quoteSupplier, setQuoteSupplier] = useState('');
+  const [attachments, setAttachments] = useState([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
   const previewTrigger = useRef(null);
   const previewScrollTop = useRef(0);
-  const input = useRef(null);
+  const rfqInput = useRef(null);
+  const quotationsInput = useRef(null);
   const history = useRef(null);
   const requestId = useRef(null);
   const casePath = endpoint + '/' + caseId;
@@ -258,20 +260,35 @@ function RequisitionChat({ caseId, onActivity }) {
     previewTrigger.current = null;
   }, [preview]);
 
+  function selectFiles(event, purpose) {
+    const files = Array.from(event.target.files);
+    event.target.value = '';
+    if (!files.length) return;
+    const quoteCount = attachments.filter(item => item.purpose === 'quotation').length;
+    if (purpose === 'quotation' && quoteCount + files.length > 5) {
+      setError('Attach up to five supplier quotations per message.');
+      return;
+    }
+    if (files.some(file => file.size > 10 * 1024 * 1024 || !/\.(pdf|xls|xlsx|doc|docx|csv)$/i.test(file.name))) {
+      setError('Choose PDF, Excel, Word, or CSV attachments up to 10 MB each.');
+      return;
+    }
+    requestId.current = null;
+    setError('');
+    setAttachments(current => [...current.filter(item => purpose !== 'request' || item.purpose !== 'request'),
+      ...files.map(file => ({ id:crypto.randomUUID(), file, purpose }))]);
+  }
+
   async function send(event) {
     event.preventDefault();
-    if (busy || (!text.trim() && !file)) return;
+    if (busy || (!text.trim() && !attachments.length)) return;
     setBusy(true);
     setError('');
     requestId.current ||= crypto.randomUUID();
     const form = new FormData();
     form.append('requestId', requestId.current);
     form.append('text', text);
-    if (file) {
-      form.append('file', file);
-      form.append('attachmentPurpose', attachmentPurpose);
-      if (attachmentPurpose === 'quotation') form.append('supplier', quoteSupplier);
-    }
+    for (const {file,purpose} of attachments) form.append(purpose === 'request' ? 'rfq' : 'quotations', file);
     let failureStage = 'send-post';
     try {
       comparisonDiagnostic('send-post-start');
@@ -283,11 +300,8 @@ function RequisitionChat({ caseId, onActivity }) {
       comparisonDiagnostic('send-case-get-done', { hasComparison: Boolean(data.data.comparison) });
       setRecord(data.data);
       setText('');
-      setFile(null);
-      setAttachmentPurpose('auto');
-      setQuoteSupplier('');
+      setAttachments([]);
       requestId.current = null;
-      if (input.current) input.current.value = '';
       comparisonDiagnostic('sidebar-refresh-requested');
       onActivity();
     } catch (error) {
@@ -331,8 +345,9 @@ function RequisitionChat({ caseId, onActivity }) {
       {record && !record.messages.length && <p>Attach a PDF, Excel, Word, or CSV request and ask to extract items, find suppliers, or generate an RFQ.</p>}
       <ol className="pilot-rfq-messages">
         {record?.messages.map(message => {
-          const attached = record.sources.find(source => source.id === message.id);
           const details = message.details_json || {};
+          const legacySource = !details.attachments && record.sources.find(source => source.id === message.id);
+          const attached = details.attachments || (legacySource ? [{...legacySource,sourceId:legacySource.id}] : []);
           const answerOrigin = documentAnswerOrigin(details.documentQuestion);
           return <li key={message.id} className={message.kind === 'user' ? 'pilot-rfq-buyer' :
             details.requestSourceId ? 'pilot-rfq-request' : ''}>
@@ -345,7 +360,16 @@ function RequisitionChat({ caseId, onActivity }) {
                 {renderSourceDownload(ref.sourceId, ref.filename)}
               </li>)}
             </ul>}
-            {attached && <small>{attached.filename}</small>}
+            {attached.length > 0 && <ul aria-label="Files in this message">{attached.map(source => <li key={source.sourceId}>
+              {attachmentRole(source.purpose)} · {source.filename}{source.supplier && ' · ' + source.supplier}{' '}
+              {renderSourceDownload(source.sourceId, source.filename)}
+            </li>)}</ul>}
+            {details.attachmentOutcomes?.length > 0 && <ul aria-label="Attachment results">{details.attachmentOutcomes.map((item,index) => <li key={item.sourceId || index}>
+              <strong>{attachmentStatus[item.status]}</strong> · {item.filename}
+              {item.supplier && ' · ' + item.supplier}{item.reused && ' · Existing file'}
+              {item.message && <div>{item.message}</div>}
+              {item.reading && <small>{item.reading}</small>}
+            </li>)}</ul>}
             {details.requestSourceId && <RequestTable lines={record.lines.filter(line => line.source_id === details.requestSourceId)}
               onCorrect={correctQuantity} />}
             {details.pdfIds?.map(id => {
@@ -358,8 +382,8 @@ function RequisitionChat({ caseId, onActivity }) {
       {!!record?.sources.length && <section aria-label="Attachments">
         <h3>Attachments</h3>
         <ul>{record.sources.map(source => <li key={source.id}>
-          <strong>{source.purpose === 'quotation' ? 'Supplier quotation' : 'Request'}:</strong>{' '}
-          {source.filename} <FileLink path={sourcePath(source.id)} filename={source.filename} onError={setError} />
+          <strong>{attachmentRole(source.purpose)}:</strong>{' '}
+          {source.filename}{source.supplier && ' · ' + source.supplier}{' '}<FileLink path={sourcePath(source.id)} filename={source.filename} onError={setError} />
           <AttachmentReceipt receipt={source.understanding_receipt} />
         </li>)}</ul>
       </section>}
@@ -378,28 +402,24 @@ function RequisitionChat({ caseId, onActivity }) {
         rows={3} maxLength={8000} disabled={busy || !record} value={text}
         onChange={event => { requestId.current = null; setText(event.target.value); }} />
       <div className="pilot-rfq-actions">
-        <input type="file" ref={input} hidden accept=".pdf,.xls,.xlsx,.doc,.docx,.csv" onChange={event => {
-          requestId.current = null;
-          setFile(event.target.files[0] || null);
-        }} />
-        <button type="button" onClick={() => input.current?.click()} disabled={busy || !record}>Attach file</button>
-        {file && <span>{file.name} <button type="button" disabled={busy} onClick={() => {
-          if (input.current) input.current.value = '';
-          requestId.current = null;
-          setFile(null);
-        }}>Remove</button></span>}
-        {file && <label>Attachment type <select value={attachmentPurpose} disabled={busy}
-          onChange={event => { requestId.current = null; setAttachmentPurpose(event.target.value); }}>
-          <option value="auto">Use message</option>
-          <option value="request">Requisition</option>
-          <option value="quotation">Supplier quotation</option>
-        </select></label>}
-        {file && attachmentPurpose === 'quotation' && <label>Supplier (if known)
-          <input value={quoteSupplier} maxLength={240} disabled={busy}
-            onChange={event => { requestId.current = null; setQuoteSupplier(event.target.value); }} />
-        </label>}
-        <button type="submit" disabled={busy || !record || (!text.trim() && !file)}>{busy ? 'Working…' : 'Send'}</button>
+        <input type="file" ref={rfqInput} hidden accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"
+          onChange={event => selectFiles(event, 'request')} />
+        <input type="file" ref={quotationsInput} hidden multiple accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"
+          onChange={event => selectFiles(event, 'quotation')} />
+        <button type="button" onClick={() => rfqInput.current?.click()} disabled={busy || !record}>Attach RFQ</button>
+        <button type="button" onClick={() => quotationsInput.current?.click()} disabled={busy || !record}>Attach supplier quotations</button>
+        <button type="submit" disabled={busy || !record || (!text.trim() && !attachments.length)}>{busy ? 'Working…' : 'Send'}</button>
       </div>
+      {attachments.length > 0 && <ul aria-label="Selected attachments">
+        {attachments.map(({id,file,purpose}) => <li key={id}>
+          {attachmentRole(purpose)} · {file.name}{' '}
+          <button type="button" aria-label={'Remove ' + file.name + ' (' + attachmentRole(purpose) + ')'}
+            disabled={busy} onClick={() => {
+              requestId.current = null;
+              setAttachments(current => current.filter(item => item.id !== id));
+            }}>Remove</button>
+        </li>)}
+      </ul>}
     </form>
   </section>;
 }
