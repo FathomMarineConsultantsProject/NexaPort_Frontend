@@ -67,3 +67,9 @@
   .pilot-rfq-sidebar { border-inline-end: 0; border-bottom: 1px solid #cbd5e1; }
   .pilot-rfq-sidebar nav { max-height: 9rem; overflow: auto; }
 }
+.pilot-rfq-messages .pilot-rfq-request { width: 100%; max-width: 100%; box-sizing: border-box; }
+.pilot-request-table { margin-top: .5rem; }
+.pilot-request-table table { width: 100%; min-width: 36rem; border-collapse: collapse; font-size: .9rem; }
+.pilot-request-table th, .pilot-request-table td { text-align: start; vertical-align: top; padding: .4rem; border-bottom: 1px solid #cbd5e1; }
+.pilot-request-table td small { display: block; }
+.pilot-request-table input { width: 6rem; }

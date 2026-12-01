@@ -34,11 +34,20 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
     </td>
     <td>{shown(offer.quantity)}<br />{shown(offer.uom)}{offer.packBasis && <div>{offer.packBasis}</div>}</td>
     <td>{shown(offer.currency)}<br />Unit: {shown(offer.unit_price)}<br />
-      Printed total: {shown(offer.stated_line_total)}<br />Calculated total: {shown(offer.calculatedLineTotal)}</td>
+      Price basis: {shown(offer.priceBasis || offer.uom)}<br />
+      Printed total: {shown(offer.stated_line_total)}<br />Calculated total: {shown(offer.calculatedLineTotal)}
+      {offer.discount && <div>Line discount: {offer.discount}</div>}
+      {offer.fx && <div>{offer.fx.quote} {shown(offer.convertedUnitPrice)} per unit<br />
+        {offer.fx.quote} {shown(offer.convertedTotal)} calculated line total
+        <small>{offer.fx.rate} {offer.fx.quote} per {offer.fx.base} · {offer.fx.provider} · {offer.fx.effectiveDate}</small></div>}</td>
     <td>Availability: {shown(offer.availability)}<br />Delivery: {shown(offer.delivery)}</td>
     <td>{offer.reviewed ? 'Buyer decision' : offer.itemId ? 'Automatic match' : offer.match.status}
       {suggested && <div>Suggested item {suggested.clientItemNumber}</div>}
       {offer.match.reason && <small>{offer.match.reason}</small>}
+      {offer.catalogueEvidence && <details><summary>Catalogue evidence</summary>
+        <div>{offer.catalogueEvidence.product}</div>
+        {!!offer.catalogueEvidence.identifiers?.length && <small>{offer.catalogueEvidence.identifiers.map(item => item.display_value).join(', ')}</small>}
+      </details>}
       <label className="pilot-comparison-label">Match to item
         <select aria-label={'Match offer ' + offer.source_order + ' from ' + offer.supplier}
           disabled={busy} value={offer.itemId || (offer.reviewed ? 'extra' : '')} onChange={match}>
@@ -69,7 +78,13 @@ export default function PilotQuoteComparison({ comparison, casePath, onCompariso
     </table></div>;
   }
   return <section className="pilot-comparison" aria-label="Saved quotation comparison">
-    <h3>Quotation comparison</h3>
+    <h3>Quotation comparison{comparison.target && ' in ' + comparison.target}</h3>
+    {comparison.orderWinner ? <p>
+      {comparison.orderWinner.suppliers.join(' and ')} {comparison.orderWinner.suppliers.length > 1 ? 'tie at' : 'has the lowest comparable order total at'}{' '}
+      {comparison.target} {comparison.orderWinner.amount}, including recorded charges.
+    </p> : <p>A whole-order winner is unavailable. Review coverage, rates, and charges below.</p>}
+    {!!comparison.orderTotals?.length && <ul>{comparison.orderTotals.map((row, index) =>
+      <li key={index}>{row.supplier || 'Unidentified supplier'} · {row.error || comparison.target + ' ' + row.total}</li>)}</ul>}
     <p>Ask in chat for a price difference by item number. A corrected link does not establish technical compatibility.</p>
     <details>
       <summary>Quotation totals, charges, and extraction notes</summary>
@@ -77,6 +92,7 @@ export default function PilotQuoteComparison({ comparison, casePath, onCompariso
         <strong>{quote.supplier || quote.filename}</strong>{' '}{renderDownload(quote.sourceId, quote.filename)}
         {quote.error && <p role="status">{quote.error}</p>}
         {quote.issuedRfq && <div>Request: {quote.issuedRfq}</div>}
+        {quote.quotationReference && <div>Quotation reference: {quote.quotationReference}</div>}
         {quote.printed && <div>Printed totals: {totals(quote.printed)}</div>}
         {quote.calculatedSubtotal && <div>Calculated line subtotal: {totals(quote.calculatedSubtotal)}
           {quote.unpriced ? ' (' + quote.unpriced + ' lines not included)' : ''}</div>}
@@ -90,6 +106,10 @@ export default function PilotQuoteComparison({ comparison, casePath, onCompariso
     {items.map(item => <section key={item.id}>
       <h4>Item {item.clientItemNumber} · {item.description}</h4>
       <p>Requested {item.quantity} {item.uom} · {item.sourceReference}</p>
+      {comparison.cheapest?.[item.id] && <p>
+        {comparison.cheapest[item.id].compared > 1 ? 'Lowest comparable offer' : 'Only comparable offer'}{' · '}
+        {comparison.cheapest[item.id].suppliers.join(' and ')} · {comparison.target} {comparison.cheapest[item.id].amount}
+      </p>}
       {linked.has(item.id) ? table(linked.get(item.id)) : <p>No linked offer for this item.</p>}
     </section>)}
     {!!linked.get(null)?.length && <section><h4>Unmatched, extras, and alternatives</h4>{table(linked.get(null))}</section>}

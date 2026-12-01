@@ -27,6 +27,36 @@ function FileLink({ path, filename, onError }) {
   return <a href={api.getUri({ url: path })} onClick={follow}>Download</a>;
 }
 
+function RequestTable({ lines, onCorrect }) {
+  if (!lines.length) return null;
+  return <details className="pilot-request-table" open={lines.length <= 8}>
+    <summary>{lines.length} requested {lines.length === 1 ? 'line' : 'lines'}</summary>
+    <div className="pilot-comparison-scroll"><table>
+      <thead><tr><th>Item and source</th><th>Description / specification</th><th>Identifier</th><th>Quantity</th><th>Unit</th></tr></thead>
+      <tbody>{lines.map((line, index) => {
+        const original = line.source_json;
+        const corrected = line.corrections_json;
+        const item = { ...original, ...corrected };
+        return <tr key={line.id}>
+          <td>{item.sourceNumber || index + 1}<br /><small>{item.sourceReference}</small></td>
+          <td>{item.description}{item.details && <div>{item.details}</div>}</td>
+          <td>{[item.impaCode, item.makerReference].filter(Boolean).join(' · ') || '—'}</td>
+          <td><form onSubmit={event => {
+            event.preventDefault();
+            onCorrect(line.id, new FormData(event.currentTarget).get('quantity'));
+          }}>
+            <input key={item.quantity} name="quantity" aria-label={'Quantity for ' + item.sourceReference}
+              type="number" min="0.001" step="any" required defaultValue={item.quantity} />
+            <button type="submit">Save</button>
+          </form>
+            {corrected.quantity != null && <small>Source quantity {original.quantity}</small>}</td>
+          <td>{item.unit || 'Not supplied'}{corrected.unit && <small>Buyer supplied{original.unit ? ' · source ' + original.unit : ''}</small>}</td>
+        </tr>;
+      })}</tbody>
+    </table></div>
+  </details>;
+}
+
 function ExtractionDetails({ record, casePath, onError, onRecord }) {
   const [busy, setBusy] = useState(false);
   const lineNumber = new Map();
@@ -57,8 +87,8 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
       onError(errorText(error));
     }
   }
-  return <details>
-    <summary>Extraction details</summary>
+  return <details open={record.lines.length > 0 && record.lines.length <= 10}>
+    <summary>Requested items ({record.lines.length})</summary>
     {record.sources.filter(source => source.purpose !== 'quotation').map(source => <p key={source.id}>
       {source.filename}{' '}
       <button type="button" disabled={busy} onClick={() => submit(source.id, 'extract')}>Extract lines</button>{' '}
@@ -69,18 +99,28 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
       {job.result_json?.missing && ' · Missing rows: ' +
         (job.result_json.missing.map(row => row.sourceReference).join(', ') || 'none')}
     </p>)}
-    <ul>{record.lines.map(line => {
-      const current = { ...line.source_json, ...line.corrections_json };
-      const index = (lineNumber.get(line.source_id) || 0) + 1;
-      lineNumber.set(line.source_id, index);
-      return <li key={line.id}><form onSubmit={event => correct(event, line)}>
-        {requestNames.get(line.source_id)} · Line {index} · {current.sourceReference} · {current.description} · {current.unit}{' '}
-        {current.sourceMethod === 'ocr' && <small>Read with OCR</small>}{' '}
-        <input name="quantity" aria-label={'Quantity for ' + current.sourceReference}
-          type="number" min="0" step="any" required defaultValue={current.quantity} />{' '}
-        <button type="submit">Save quantity</button>
-      </form></li>;
-    })}</ul>
+    <div className="pilot-comparison-scroll"><table>
+      <thead><tr><th>Item</th><th>Description / specification</th><th>Identifier</th><th>Quantity</th><th>Unit</th><th>Source</th></tr></thead>
+      <tbody>{record.lines.map(line => {
+        const current = { ...line.source_json, ...line.corrections_json };
+        const index = (lineNumber.get(line.source_id) || 0) + 1;
+        lineNumber.set(line.source_id, index);
+        const identifier = [current.impaCode, current.makerReference].filter(Boolean).join(' · ') || '—';
+        return <tr key={line.id}>
+          <td>#{current.sourceNumber || index}</td>
+          <td>{current.description}{current.details && <details><summary>Details</summary>{current.details}</details>}</td>
+          <td>{identifier}</td>
+          <td><form onSubmit={event => correct(event, line)}>
+            <input name="quantity" aria-label={'Quantity for ' + current.sourceReference}
+              type="number" min="0" step="any" required defaultValue={current.quantity} style={{ width: '5rem' }} />{' '}
+            <button type="submit">Save</button>
+            {line.corrections_json?.quantity && <small> (source: {line.source_json.quantity})</small>}
+          </form></td>
+          <td>{current.unit || '—'}</td>
+          <td><small>{requestNames.get(line.source_id)} · {current.sourceReference}{current.sourceMethod === 'ocr' ? ' (OCR)' : ''}</small></td>
+        </tr>;
+      })}</tbody>
+    </table></div>
   </details>;
 }
 
@@ -88,7 +128,7 @@ function RequisitionChat({ caseId, onActivity }) {
   const [record, setRecord] = useState(null);
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
-  const [attachmentPurpose, setAttachmentPurpose] = useState('request');
+  const [attachmentPurpose, setAttachmentPurpose] = useState('auto');
   const [quoteSupplier, setQuoteSupplier] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -141,6 +181,7 @@ function RequisitionChat({ caseId, onActivity }) {
       setRecord(data.data);
       setText('');
       setFile(null);
+      setAttachmentPurpose('auto');
       setQuoteSupplier('');
       requestId.current = null;
       if (input.current) input.current.value = '';
@@ -152,6 +193,26 @@ function RequisitionChat({ caseId, onActivity }) {
     }
   }
 
+  async function correctQuantity(lineId, quantity) {
+    try {
+      await api.patch(casePath + '/lines/' + lineId, { changes: { quantity } });
+      setRecord((await api.get(casePath)).data.data);
+    } catch (error) {
+      setError(errorText(error));
+    }
+  }
+  function pdfLinks(pdf) {
+    const path = casePath + '/pdfs/' + pdf.id;
+    return <>
+      <strong>RFQ for {pdf.supplier_name}</strong>{pdf.item_count > 0 && ' · ' + pdf.item_count + ' lines'}{' '}
+      <button type="button" onClick={event => {
+        previewTrigger.current = event.currentTarget;
+        previewScrollTop.current = history.current?.scrollTop || 0;
+        setPreview({ path, filename: pdf.filename });
+      }}>Open</button>{' · '}
+      <FileLink path={path} filename={pdf.filename} onError={setError} />
+    </>;
+  }
   const sourcePath = id => casePath + '/sources/' + id + '/download';
   return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
     <header><h2>{record?.title || 'Requisition'}</h2></header>
@@ -162,10 +223,18 @@ function RequisitionChat({ caseId, onActivity }) {
       <ol className="pilot-rfq-messages">
         {record?.messages.map(message => {
           const attached = record.sources.find(source => source.id === message.id);
-          return <li key={message.id} className={message.kind === 'user' ? 'pilot-rfq-buyer' : ''}>
+          const details = message.details_json || {};
+          return <li key={message.id} className={message.kind === 'user' ? 'pilot-rfq-buyer' :
+            details.requestSourceId ? 'pilot-rfq-request' : ''}>
             <strong>{message.kind === 'user' ? 'Buyer' : 'Procurement assistant'}</strong>
             <p>{message.body}</p>
             {attached && <small>{attached.filename}</small>}
+            {details.requestSourceId && <RequestTable lines={record.lines.filter(line => line.source_id === details.requestSourceId)}
+              onCorrect={correctQuantity} />}
+            {details.pdfIds?.map(id => {
+              const pdf = record.pdfs.find(item => item.id === id);
+              return pdf && <div key={id}>{pdfLinks(pdf)}</div>;
+            })}
           </li>;
         })}
       </ol>
@@ -178,18 +247,7 @@ function RequisitionChat({ caseId, onActivity }) {
       </section>}
       {!!record?.pdfs.length && <section aria-label="Generated PDFs">
         <h3>Generated PDFs</h3>
-        <ul>{record.pdfs.map(pdf => {
-          const path = casePath + '/pdfs/' + pdf.id;
-          return <li key={pdf.id}>
-            <strong>RFQ for {pdf.supplier_name}</strong>{pdf.item_count > 0 && ' · ' + pdf.item_count + ' lines'}{' '}
-            <button type="button" onClick={event => {
-              previewTrigger.current = event.currentTarget;
-              previewScrollTop.current = history.current?.scrollTop || 0;
-              setPreview({ path, filename: pdf.filename });
-            }}>Open</button>{' · '}
-            <FileLink path={path} filename={pdf.filename} onError={setError} />
-          </li>;
-        })}</ul>
+        <ul>{record.pdfs.map(pdf => <li key={pdf.id}>{pdfLinks(pdf)}</li>)}</ul>
       </section>}
       {!!record?.sources.length && <ExtractionDetails record={record} casePath={casePath}
         onError={setError} onRecord={setRecord} />}
@@ -216,6 +274,7 @@ function RequisitionChat({ caseId, onActivity }) {
         }}>Remove</button></span>}
         {file && <label>Attachment type <select value={attachmentPurpose} disabled={busy}
           onChange={event => { requestId.current = null; setAttachmentPurpose(event.target.value); }}>
+          <option value="auto">Use message</option>
           <option value="request">Requisition</option>
           <option value="quotation">Supplier quotation</option>
         </select></label>}
