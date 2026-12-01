@@ -108,16 +108,17 @@ export async function extractRequisitionWithAi(id,file,signal){
  })).data.data;
 }
 
-export async function extractRequisitionFallback(id,file){
+export async function extractRequisitionFallback(id,file,{templateOnly=false}={}){
  try {
   const hosted=import.meta.env.PROD||import.meta.env.VITE_API_MODE!=='local';
+  if(templateOnly&&file.size>4*1024*1024)return null;
   if(hosted&&file.size>4*1024*1024){
    const stage=(await axiosClient.post(`${base}/${id}/requisition-extraction-upload`,{size:file.size,filename:file.name})).data.data;
    const uploaded=await fetch(stage.uploadUrl,{method:'PUT',headers:{'Content-Type':stage.contentType},body:file});
    if(!uploaded.ok)throw Error(`Private document staging failed (${uploaded.status})`);
    return (await axiosClient.post(`${base}/${id}/requisition-extract-staged`,{key:stage.key},{timeout:115000})).data.data;
   }
-  return (await axiosClient.post(`${base}/${id}/requisition-fallback`,file,{headers:{'Content-Type':file.type||'application/octet-stream','X-Procurement-Source-Type':file.name.split('.').pop().toLowerCase()},timeout:115000})).data.data;
+  return (await axiosClient.post(`${base}/${id}/requisition-fallback`,file,{params:templateOnly?{templateOnly:'1'}:undefined,headers:{'Content-Type':file.type||'application/octet-stream','X-Procurement-Source-Type':file.name.split('.').pop().toLowerCase()},timeout:115000})).data.data;
  } catch(error) {
   if(error.response?.status===404) throw new Error('This server does not yet support requisition fallback. Verify the source and add the items manually.',{cause:error});
   throw error;

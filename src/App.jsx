@@ -51,6 +51,7 @@ import { RequisitionList,RequisitionEditor } from "./pages/ProcurementRequisitio
 import {IntakeList,IntakeCreate,IntakeWorkspace,ProcurementDashboard} from "./pages/ProcurementIntake";
 import ProcurementRfqLinkAdmin from "./pages/ProcurementRfqLinkAdmin";
 import ProcurementChatPilot from "./pages/ProcurementChatPilot";
+import ProcurementConversionChat from "./pages/ProcurementConversionChat";
 import { SubmittedRequests,SubmittedRequestDetail,PurchaserInbox,PurchaserRequestDetail,AssignmentQueue } from "./pages/ProcurementWorkflow";
 import { QuickQuotationList,QuickQuotationEditor } from "./pages/QuickQuotations";
 import { SeniorApprovalQueue,PurchaseOrderList,PurchaseOrderDetail } from "./pages/ProcurementApprovals";
@@ -147,6 +148,10 @@ const Shell = () => (
         <Route path="/procurement/admin/rfq-links" element={<AdminOnly><ProcurementRfqLinkAdmin /></AdminOnly>} />
         <Route path="/procurement/requisitions" element={<ProcurementOnly><IntakeList /></ProcurementOnly>} />
         <Route path="/procurement/chat-pilot" element={<ProcurementOnly><ProcurementChatPilot /></ProcurementOnly>} />
+        {import.meta.env.DEV && import.meta.env.VITE_PROCUREMENT_CHAT_PILOT === '1' && <>
+          <Route path="/procurement/chat-pilot/convert" element={<ProcurementOnly><ProcurementConversionChat /></ProcurementOnly>} />
+          <Route path="/procurement/chat-pilot/convert/:conversionId" element={<ProcurementOnly><ProcurementConversionChat /></ProcurementOnly>} />
+        </>}
         <Route path="/procurement/chat-pilot/:caseId" element={<ProcurementOnly><ProcurementChatPilot /></ProcurementOnly>} />
         <Route path="/procurement/requisitions/new" element={<ProcurementOnly><IntakeCreate /></ProcurementOnly>} />
         <Route path="/procurement/requisitions/legacy" element={<RequisitionRequesterOnly><RequisitionList /></RequisitionRequesterOnly>} />

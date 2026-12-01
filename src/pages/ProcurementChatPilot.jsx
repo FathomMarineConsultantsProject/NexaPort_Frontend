@@ -461,6 +461,7 @@ export default function ProcurementChatPilot() {
     <aside className="pilot-rfq-sidebar" aria-label="Your requisitions">
       <Link to="/procurement/requisitions">← Procurement</Link>
       <h1>Requisitions</h1>
+      <Link to={page + '/convert'}>Convert a document</Link>
       <button type="button" onClick={create} disabled={creating}>New requisition</button>
       {error && <p role="alert">{error}</p>}
       <nav aria-label="Requisitions">

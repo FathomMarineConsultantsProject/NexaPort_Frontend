@@ -1,7 +1,8 @@
 export const money=x=>{const s=String(x??'');if(!/^\d+(?:\.\d{1,4})?$/.test(s))return null;const [a,b='']=s.split('.');return BigInt(a)*10000n+BigInt(b.padEnd(4,'0'))};
 export const fmt=x=>`${x/10000n}.${String(x%10000n).padStart(4,'0')}`;
 const hasPricing=r=>Boolean(r.unitPrice||r.statedLineTotal||(r.lineDiscount&&money(r.lineDiscount)!==0n));
-export const lineNeedsAttention=(row,currency)=>row.reviewStatus==='needs_review'||row.reviewConfirmed===false||!canConfirmRow(row,currency);
+export const nonOfferStatus = status => status==='Unquoted'||status==='No Bid';
+export const lineNeedsAttention=(row,currency)=>nonOfferStatus(row.quoteStatus)?hasPricing(row):row.reviewStatus==='needs_review'||row.reviewConfirmed===false||!canConfirmRow(row,currency);
 
 const directPriceSource=row=>row.sourceEvidence==='Manual quotation product'||/^PT[0-9a-f]{20}:T\d+\b/.test(row.sourceEvidence||'');
 export function calculatedLineTotal(row){
@@ -26,6 +27,7 @@ export function rowValidationErrors(row, defaultCurrency) {
  const quantity=money(row.quantity), price=money(row.unitPrice), total=money(row.statedLineTotal);
  const discount=money(row.lineDiscount);
  if(!row.description?.trim())errors.push('Description is missing');
+ if(nonOfferStatus(row.quoteStatus))return hasPricing(row)?[...errors,'Remove pricing or change the quote status']:errors;
  const manuallyEntered=row.sourceEvidence==='Manual quotation product';
  const priced=manuallyEntered||hasPricing(row);
  if(priced&&!row.uom?.trim()&&row.reviewConfirmed!==true)errors.push('Unit is missing');
@@ -47,12 +49,13 @@ export function rowValidationErrors(row, defaultCurrency) {
  return errors;
 }
 export const canConfirmRow=(row,currency)=>!rowValidationErrors(row,currency).length;
-export function totals(draft){const sums={};for(const r of draft?.lines||[]){const p=money(r.unitPrice),q=money(r.quantity),c=r.currency||draft.defaultCurrency;if(p===null||q===null||!c)continue;const calculated=(p*q+5000n)/10000n-(money(r.lineDiscount)||0n),printed=money(r.statedLineTotal),difference=printed===null?0n:(calculated>printed?calculated-printed:printed-calculated),line=printed!==null&&difference<=(q*50n+5000n)/10000n?printed:calculated;sums[c]=(sums[c]||0n)+line;}for(const ch of draft?.charges||[]){const a=money(ch.amount),c=ch.currency||draft.defaultCurrency;if(a===null||!c)continue;sums[c]=(sums[c]||0n)+(ch.kind==='discount'?-a:a);}return Object.fromEntries(Object.entries(sums).map(([c,v])=>[c,fmt(v)]));}
+export function totals(draft){const sums={};for(const r of draft?.lines||[]){if(nonOfferStatus(r.quoteStatus))continue;const p=money(r.unitPrice),q=money(r.quantity),c=r.currency||draft.defaultCurrency;if(p===null||q===null||!c)continue;const calculated=(p*q+5000n)/10000n-(money(r.lineDiscount)||0n),printed=money(r.statedLineTotal),difference=printed===null?0n:(calculated>printed?calculated-printed:printed-calculated),line=printed!==null&&difference<=(q*50n+5000n)/10000n?printed:calculated;sums[c]=(sums[c]||0n)+line;}for(const ch of draft?.charges||[]){const a=money(ch.amount),c=ch.currency||draft.defaultCurrency;if(a===null||!c)continue;sums[c]=(sums[c]||0n)+(ch.kind==='discount'?-a:a);}return Object.fromEntries(Object.entries(sums).map(([c,v])=>[c,fmt(v)]));}
 export const isFinancialWarning=code=>/^(?:LINE_TOTAL_MISMATCH|DOCUMENT_TOTAL_MISMATCH|SUBTOTAL_MISMATCH|TOTAL_MISMATCH|PRINTED_TAX_BREAKDOWN_MISMATCH|INVALID_DISCOUNT|NEGATIVE_TOTAL|MISSING_CHARGE|CHARGE_CLASSIFICATION_UNSUPPORTED)$/.test(code||'');
 export function financialIssues(draft){
  if(!draft)return [];
  const issues=[];
  for(const row of draft.lines||[]){
+  if(nonOfferStatus(row.quoteStatus))continue;
   const p=money(row.unitPrice),q=money(row.quantity),printed=money(row.statedLineTotal);
   if(p===null||q===null||printed===null)continue;
   const calculated=(p*q+5000n)/10000n-(money(row.lineDiscount)||0n),difference=calculated>printed?calculated-printed:printed-calculated;
