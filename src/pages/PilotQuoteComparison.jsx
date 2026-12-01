@@ -5,7 +5,7 @@ const shown = value => value == null || value === '' ? 'Not supplied' : value;
 const totals = values => Object.entries(values || {}).filter(([, amount]) => amount != null)
   .map(([label, amount]) => label + ': ' + amount).join(' · ') || 'Not supplied';
 const reference = offer => [offer.filename, offer.sourcePage ? 'page ' + offer.sourcePage : offer.sourceSheet,
-  offer.supplier_line_number ? 'item ' + offer.supplier_line_number : 'row ' + offer.source_order,
+  offer.supplier_line_number ? 'item ' + offer.supplier_line_number : 'row ' + (offer.sourceRow == null ? offer.source_order : offer.sourceRow + 1),
   offer.sourceCells?.join(', ')].filter(Boolean).join(' · ');
 
 function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, renderDownload }) {
@@ -37,6 +37,7 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
       Price basis: {shown(offer.priceBasis || offer.uom)}<br />
       Printed total: {shown(offer.stated_line_total)}<br />Calculated total: {shown(offer.calculatedLineTotal)}
       {offer.discount && <div>Line discount: {offer.discount}</div>}
+      {offer.taxRate && <div>Printed line tax: {offer.taxRate}</div>}
       {offer.fx && <div>{offer.fx.quote} {shown(offer.convertedUnitPrice)} per unit<br />
         {offer.fx.quote} {shown(offer.convertedTotal)} calculated line total
         <small>{offer.fx.rate} {offer.fx.quote} per {offer.fx.base} · {offer.fx.provider} · {offer.fx.effectiveDate}</small></div>}</td>
@@ -52,7 +53,7 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
         <select aria-label={'Match offer ' + offer.source_order + ' from ' + offer.supplier}
           disabled={busy} value={offer.itemId || (offer.reviewed ? 'extra' : '')} onChange={match}>
           <option value="">Choose an item</option><option value="extra">Extra / outside the request</option>
-          {items.map(item => <option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description.slice(0, 80)}</option>)}
+          {items.filter(item => offer.issuedItemIds?.includes(item.id)).map(item => <option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description.slice(0, 80)}</option>)}
         </select>
       </label>
     </td>
@@ -105,7 +106,7 @@ export default function PilotQuoteComparison({ comparison, casePath, onCompariso
     </details>
     {items.map(item => <section key={item.id}>
       <h4>Item {item.clientItemNumber} · {item.description}</h4>
-      <p>Requested {item.quantity} {item.uom} · {item.sourceReference}</p>
+      <p>Requested {item.quantity} {item.uom} · {item.sourceReference}{item.unissued && ' · No RFQ issued for this line'}</p>
       {comparison.cheapest?.[item.id] && <p>
         {comparison.cheapest[item.id].compared > 1 ? 'Lowest comparable offer' : 'Only comparable offer'}{' · '}
         {comparison.cheapest[item.id].suppliers.join(' and ')} · {comparison.target} {comparison.cheapest[item.id].amount}
