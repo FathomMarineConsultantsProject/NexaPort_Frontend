@@ -314,6 +314,12 @@ function RequisitionChat({ caseId, onActivity }) {
             details.requestSourceId ? 'pilot-rfq-request' : ''}>
             <strong>{message.kind === 'user' ? 'Buyer' : 'Procurement assistant'}</strong>
             <p>{message.body}</p>
+            {details.documentQuestion?.citations?.length > 0 && <ul aria-label="Answer sources">
+              {details.documentQuestion.citations.map(ref => <li key={[ref.sourceId, ref.unit, ref.row, ...ref.cells].join(':')}>
+                {ref.filename} · {ref.location}{' '}
+                {renderSourceDownload(ref.sourceId, ref.filename)}
+              </li>)}
+            </ul>}
             {attached && <small>{attached.filename}</small>}
             {details.requestSourceId && <RequestTable lines={record.lines.filter(line => line.source_id === details.requestSourceId)}
               onCorrect={correctQuantity} />}
