@@ -57,11 +57,18 @@ function AttachmentReceipt({ receipt }) {
       {receipt.models?.length > 0 && ' · ' + receipt.models.join(', ')}.</p>
     {units.length > 0 && <p>{read} of {units.length} source sections read
       {receipt.evidenceTypes?.length > 0 && ' · ' + receipt.evidenceTypes.map(type => type.replaceAll('_', ' ')).join(', ')}.</p>}
-    <p>Groq source validation {receipt.validation}.</p>
+    {receipt.providerStatus && <p>Groq request status {receipt.providerStatus}.</p>}
+    {receipt.providerFailures?.map((failure, index) => <p key={index}>
+      Groq failure · HTTP {failure.httpStatus ?? 'unknown'} · code {failure.code ?? 'unknown'} · type {failure.type ?? 'unknown'}
+      {failure.requestId && ' · request ' + failure.requestId}
+      {failure.retryAfter != null && ' · retry after ' + failure.retryAfter + (typeof failure.retryAfter === 'number' ? ' seconds' : '')}.
+    </p>)}
+    <p>Source validation {receipt.validation}.</p>
     {receipt.stages && <p>
       Source candidates {receipt.stages.sourceRowCandidates} · proposed {receipt.stages.modelProposedRows} ·
       decoded {receipt.stages.decodedRows} · validated {receipt.stages.validatedRows} ·
-      saved offers {receipt.stages.savedOffers}.
+      saved offers {receipt.stages.savedOffers}
+      {receipt.stages.savedLayoutOffers > 0 && ' (' + receipt.stages.savedLayoutOffers + ' from positioned layout)'}.
       {receipt.stages.layoutRecoveredRows > 0 && ' Layout recovery supplied or corrected ' +
         receipt.stages.layoutRecoveredRows + ' row(s).'}
     </p>}
