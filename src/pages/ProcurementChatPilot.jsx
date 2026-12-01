@@ -145,7 +145,7 @@ function RequisitionChat({ caseId, onActivity }) {
     <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}>
       {error && <p role="alert">{error}</p>}
       {!record && !error && <p role="status">Loading requisition…</p>}
-      {record && !record.messages.length && <p>Attach an Excel spreadsheet and ask for an RFQ.</p>}
+      {record && !record.messages.length && <p>Attach a digital PDF or Excel spreadsheet and ask for an RFQ.</p>}
       <ol className="pilot-rfq-messages">
         {record?.messages.map(message => {
           const attached = record.sources.find(source => source.id === message.id);
@@ -186,7 +186,7 @@ function RequisitionChat({ caseId, onActivity }) {
         rows={3} maxLength={8000} disabled={busy || !record} value={text}
         onChange={event => { requestId.current = null; setText(event.target.value); }} />
       <div className="pilot-rfq-actions">
-        <input type="file" ref={input} hidden accept=".xlsx" onChange={event => {
+        <input type="file" ref={input} hidden accept=".pdf,.xlsx" onChange={event => {
           requestId.current = null;
           setFile(event.target.files[0] || null);
         }} />
