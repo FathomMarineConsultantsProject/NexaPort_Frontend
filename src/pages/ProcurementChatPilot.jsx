@@ -1,43 +1,245 @@
-import {useEffect,useState} from 'react';
-import {Link,useNavigate,useParams} from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axiosClient.js';
+import './ProcurementChatPilot.css';
 
-const endpoint='/procurement/chat-pilot';
-const errorText=error=>error.response?.data?.message||error.message||'Request failed';
-export default function ProcurementChatPilot(){
-  const {caseId}=useParams(),navigate=useNavigate();
-  const [cases,setCases]=useState([]),[record,setRecord]=useState(null),[paste,setPaste]=useState(''),[html,setHtml]=useState(''),[file,setFile]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
-  const refresh=async()=>{try{if(caseId)setRecord((await api.get(`${endpoint}/${caseId}`)).data.data);else setCases((await api.get(endpoint)).data.data);setError('');}catch(e){setError(errorText(e))}};
-  useEffect(()=>{refresh();const timer=setInterval(refresh,1500);return()=>clearInterval(timer)},[caseId]);
-  const run=async fn=>{setBusy(true);setError('');try{await fn();await refresh()}catch(e){setError(errorText(e))}finally{setBusy(false)}};
-  const newChat=()=>run(async()=>{const created=(await api.post(endpoint,{})).data.data;navigate(`/procurement/chat-pilot/${created.id}`)});
-  const submit=()=>run(async()=>{
-    const submissionId=crypto.randomUUID();
-    if(file){const form=new FormData();form.append('file',file);form.append('submissionId',submissionId);await api.post(`${endpoint}/${caseId}/upload`,form,{headers:{'Content-Type':undefined}});setFile(null)}
-    else {await api.post(`${endpoint}/${caseId}/paste`,{submissionId,html,text:paste});setPaste('');setHtml('')}
-  });
-  const job=(sourceId,action)=>run(()=>api.post(`${endpoint}/${caseId}/sources/${sourceId}/jobs`,{action}));
-  const correct=(line,quantity)=>run(()=>api.patch(`${endpoint}/${caseId}/lines/${line.id}`,{changes:{quantity}}));
-  return <main style={{maxWidth:1150,margin:'2rem auto',padding:'1.5rem',color:'#1c2d42'}}>
-    <p><Link to="/procurement/requisitions">← Procurement</Link></p><h1>Procurement Chat Pilot</h1>
-    <p>Local pilot. Sources and drafts stay in this case.</p>
-    {error&&<p role="alert" style={{color:'#9b2226'}}>{error}</p>}
-    {!caseId?<><button disabled={busy} onClick={newChat}>New procurement chat</button><h2>Chats</h2><ul>{cases.map(c=><li key={c.id}><Link to={`/procurement/chat-pilot/${c.id}`}>{c.title||`Chat ${c.id.slice(0,8)}`}</Link> · {new Date(c.updated_at).toLocaleString()}</li>)}</ul></>:
-    <><p>Case URL: <code>{location.href}</code></p><p><Link to="/procurement/chat-pilot">All chats</Link></p>
-      <section style={{border:'1px solid #cbd5e1',padding:16,borderRadius:8}}><h2>Add a source</h2>
-        <label>XLSX file <input type="file" accept=".xlsx" onChange={e=>setFile(e.target.files[0]||null)}/></label>
-        <p>Or paste an Excel table:</p>
-        <textarea aria-label="Paste Excel table" rows={6} value={paste} onChange={e=>{setPaste(e.target.value);setHtml('')}} onPaste={e=>{const table=e.clipboardData.getData('text/html');if(table&&/<table\b/i.test(table)){e.preventDefault();setHtml(table);setPaste(e.clipboardData.getData('text/plain'))}}} style={{width:'100%'}}/>
-        <p><button disabled={busy||(!file&&!paste&&!html)} onClick={submit}>Add to chat</button></p>
-      </section>
-      <h2>Sources</h2>{!record?.sources?.length&&<p>No source yet.</p>}
-      {record?.sources?.map(source=><section key={source.id} style={{borderBottom:'1px solid #ddd',padding:12}}>
-        <strong>{source.filename}</strong> · <a href="#" onClick={async e=>{e.preventDefault();try{const response=await api.get(`${endpoint}/${caseId}/sources/${source.id}/download`,{responseType:'blob'});const url=URL.createObjectURL(response.data);const link=document.createElement('a');link.href=url;link.download=source.filename;link.click();URL.revokeObjectURL(url)}catch(err){setError(errorText(err))}}}>Download source</a>
-        <p><button disabled={busy} onClick={()=>job(source.id,'extract')}>Extract the lines</button> <button disabled={busy} onClick={()=>job(source.id,'check')}>Check for missing rows</button></p>
-      </section>)}
-      <h2>Processing</h2><ul>{record?.jobs?.map(job=><li key={job.id}>{job.action}: {job.status}{job.error_message&&` — ${job.error_message}`}{job.result_json&&<pre style={{whiteSpace:'pre-wrap'}}>{JSON.stringify(job.result_json,null,2)}</pre>}</li>)}</ul>
-      <h2>Draft lines</h2><div style={{overflowX:'auto'}}><table><thead><tr><th>Source</th><th>Product</th><th>Quantity</th><th>Unit</th><th>Unit price</th><th>Currency</th><th>Correction</th></tr></thead><tbody>{record?.lines?.map(line=>{const s=line.source_json,c=line.corrections_json||{};return <tr key={line.id}><td>{s.sourceReference}</td><td>{c.description||s.description}</td><td>{c.quantity||s.quantity}{c.quantity&&<small> (source {s.quantity})</small>}</td><td>{c.unit||s.unit}</td><td>{c.unitPrice||s.unitPrice}</td><td>{c.currency||s.currency}</td><td><form onSubmit={e=>{e.preventDefault();correct(line,e.currentTarget.elements.quantity.value)}}><input name="quantity" aria-label={`Correct quantity for ${s.sourceReference}`} type="number" min="0" step="any" defaultValue={c.quantity||s.quantity} style={{width:65}}/><button type="submit">Save</button></form></td></tr>})}</tbody></table></div>
-      <h2>Chat history</h2><ul>{record?.messages?.map(message=><li key={message.id}><strong>{message.kind}:</strong> {message.body}</li>)}</ul>
-    </>}
+const endpoint = '/procurement/chat-pilot';
+const page = '/procurement/chat-pilot';
+const errorText = error => error.response?.data?.message || error.message || 'Request failed';
+
+function FileLink({ path, filename, open = false, onError }) {
+  async function follow(event) {
+    event.preventDefault();
+    // Reserve the tab during the click. Fetch through the authenticated client.
+    const tab = open ? window.open('about:blank', '_blank') : null;
+    if (tab) tab.opener = null;
+    try {
+      const { data } = await api.get(path, { responseType: 'blob' });
+      const href = URL.createObjectURL(data);
+      if (tab) tab.location.replace(href);
+      else {
+        const link = document.createElement('a');
+        link.href = href;
+        link.download = filename;
+        link.click();
+      }
+      window.setTimeout(() => URL.revokeObjectURL(href), 60_000);
+    } catch (error) {
+      tab?.close();
+      onError(errorText(error));
+    }
+  }
+  return <a href={api.getUri({ url: path })} onClick={follow}>{open ? 'Open' : 'Download'}</a>;
+}
+
+function ExtractionDetails({ record, casePath, onError, onRecord }) {
+  const [busy, setBusy] = useState(false);
+  async function submit(sourceId, action) {
+    setBusy(true);
+    try {
+      const { data } = await api.post(casePath + '/sources/' + sourceId + '/jobs', { action });
+      for (let attempt = 0; attempt < 20; attempt++) {
+        const job = (await api.get(casePath + '/jobs/' + data.data.id)).data.data;
+        if (['complete', 'failed'].includes(job.status)) break;
+        await new Promise(resolve => window.setTimeout(resolve, 700));
+      }
+      onRecord((await api.get(casePath)).data.data);
+    } catch (error) {
+      onError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+  async function correct(event, line) {
+    event.preventDefault();
+    const quantity = new FormData(event.currentTarget).get('quantity');
+    try {
+      await api.patch(casePath + '/lines/' + line.id, { changes: { quantity } });
+      onRecord((await api.get(casePath)).data.data);
+    } catch (error) {
+      onError(errorText(error));
+    }
+  }
+  return <details>
+    <summary>Extraction details</summary>
+    {record.sources.map(source => <p key={source.id}>
+      {source.filename}{' '}
+      <button type="button" disabled={busy} onClick={() => submit(source.id, 'extract')}>Extract lines</button>{' '}
+      <button type="button" disabled={busy} onClick={() => submit(source.id, 'check')}>Check for missing rows</button>
+    </p>)}
+    {record.jobs.map(job => <p key={job.id}>{job.action}: {job.status}
+      {job.error_message && ' · ' + job.error_message}
+      {job.result_json?.missing && ' · Missing rows: ' +
+        (job.result_json.missing.map(row => row.sourceReference).join(', ') || 'none')}
+    </p>)}
+    <ul>{record.lines.map(line => {
+      const current = { ...line.source_json, ...line.corrections_json };
+      return <li key={line.id}><form onSubmit={event => correct(event, line)}>
+        {current.sourceReference} · {current.description} · {current.unit}{' '}
+        <input name="quantity" aria-label={'Quantity for ' + current.sourceReference}
+          type="number" min="0" step="any" required defaultValue={current.quantity} />{' '}
+        <button type="submit">Save quantity</button>
+      </form></li>;
+    })}</ul>
+  </details>;
+}
+
+function RequisitionChat({ caseId, onActivity }) {
+  const [record, setRecord] = useState(null);
+  const [text, setText] = useState('');
+  const [file, setFile] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const input = useRef(null);
+  const history = useRef(null);
+  const requestId = useRef(null);
+  const casePath = endpoint + '/' + caseId;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(casePath, { signal: controller.signal }).then(response => {
+      setRecord(response.data.data);
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(errorText(error));
+    });
+    return () => controller.abort();
+  }, [casePath]);
+
+  useEffect(() => {
+    if (history.current) history.current.scrollTop = history.current.scrollHeight;
+  }, [record?.messages.length]);
+
+  async function send(event) {
+    event.preventDefault();
+    if (busy || (!text.trim() && !file)) return;
+    setBusy(true);
+    setError('');
+    requestId.current ||= crypto.randomUUID();
+    const form = new FormData();
+    form.append('requestId', requestId.current);
+    form.append('text', text);
+    if (file) form.append('file', file);
+    try {
+      await api.post(casePath + '/messages', form, { headers: { 'Content-Type': undefined } });
+      const { data } = await api.get(casePath);
+      setRecord(data.data);
+      setText('');
+      setFile(null);
+      requestId.current = null;
+      if (input.current) input.current.value = '';
+      onActivity();
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sourcePath = id => casePath + '/sources/' + id + '/download';
+  return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
+    <header><h2>{record?.title || 'Requisition'}</h2></header>
+    <div className="pilot-rfq-history" ref={history}>
+      {error && <p role="alert">{error}</p>}
+      {!record && !error && <p role="status">Loading requisition…</p>}
+      {record && !record.messages.length && <p>Attach an Excel spreadsheet and ask for an RFQ.</p>}
+      <ol className="pilot-rfq-messages">
+        {record?.messages.map(message => {
+          const attached = record.sources.find(source => source.id === message.id);
+          return <li key={message.id} className={message.kind === 'user' ? 'pilot-rfq-buyer' : ''}>
+            <strong>{message.kind === 'user' ? 'Buyer' : 'Procurement assistant'}</strong>
+            <p>{message.body}</p>
+            {attached && <small>{attached.filename}</small>}
+          </li>;
+        })}
+      </ol>
+      {!!record?.sources.length && <section aria-label="Attachments">
+        <h3>Attachments</h3>
+        <ul>{record.sources.map(source => <li key={source.id}>
+          {source.filename} <FileLink path={sourcePath(source.id)} filename={source.filename} onError={setError} />
+        </li>)}</ul>
+      </section>}
+      {!!record?.pdfs.length && <section aria-label="Generated PDFs">
+        <h3>Generated PDFs</h3>
+        <ul>{record.pdfs.map(pdf => {
+          const path = casePath + '/pdfs/' + pdf.id;
+          return <li key={pdf.id}>
+            <strong>RFQ for {pdf.supplier_name}</strong>{' '}
+            <FileLink path={path} filename={pdf.filename} open onError={setError} />{' · '}
+            <FileLink path={path} filename={pdf.filename} onError={setError} />
+          </li>;
+        })}</ul>
+      </section>}
+      {!!record?.sources.length && <ExtractionDetails record={record} casePath={casePath}
+        onError={setError} onRecord={setRecord} />}
+    </div>
+    <form className="pilot-rfq-composer" onSubmit={send}>
+      <textarea aria-label="Message" placeholder="Generate an RFQ from this file"
+        rows={3} maxLength={8000} disabled={busy || !record} value={text}
+        onChange={event => { requestId.current = null; setText(event.target.value); }} />
+      <div className="pilot-rfq-actions">
+        <input type="file" ref={input} hidden accept=".xlsx" onChange={event => {
+          requestId.current = null;
+          setFile(event.target.files[0] || null);
+        }} />
+        <button type="button" onClick={() => input.current?.click()} disabled={busy || !record}>Attach file</button>
+        {file && <span>{file.name} <button type="button" disabled={busy} onClick={() => {
+          if (input.current) input.current.value = '';
+          requestId.current = null;
+          setFile(null);
+        }}>Remove</button></span>}
+        <button type="submit" disabled={busy || !record || (!text.trim() && !file)}>{busy ? 'Working…' : 'Send'}</button>
+      </div>
+    </form>
+  </section>;
+}
+
+export default function ProcurementChatPilot() {
+  const { caseId } = useParams();
+  const navigate = useNavigate();
+  const [cases, setCases] = useState([]);
+  const [creating, setCreating] = useState(false);
+  const [error, setError] = useState('');
+  const [revision, setRevision] = useState(0);
+  const refreshList = () => setRevision(value => value + 1);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    api.get(endpoint, { signal: controller.signal }).then(response => {
+      setCases(response.data.data);
+    }).catch(error => {
+      if (!controller.signal.aborted) setError(errorText(error));
+    });
+    return () => controller.abort();
+  }, [revision]);
+
+  async function create() {
+    setCreating(true);
+    setError('');
+    try {
+      const { data } = await api.post(endpoint, {});
+      refreshList();
+      navigate(page + '/' + data.data.id);
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  return <main className="pilot-rfq">
+    <aside className="pilot-rfq-sidebar" aria-label="Your requisitions">
+      <Link to="/procurement/requisitions">← Procurement</Link>
+      <h1>Requisitions</h1>
+      <button type="button" onClick={create} disabled={creating}>New requisition</button>
+      {error && <p role="alert">{error}</p>}
+      <nav aria-label="Requisitions">
+        {cases.map(item => <Link key={item.id} to={page + '/' + item.id}
+          aria-current={item.id === caseId ? 'page' : undefined}>
+          {item.title || 'Requisition ' + item.id.slice(0, 8)}
+        </Link>)}
+      </nav>
+    </aside>
+    {caseId ? <RequisitionChat key={caseId} caseId={caseId} onActivity={refreshList} /> :
+      <section className="pilot-rfq-chat"><p>Select a requisition or start a new one.</p></section>}
   </main>;
 }

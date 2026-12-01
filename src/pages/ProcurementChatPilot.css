@@ -1,0 +1,43 @@
+.pilot-rfq {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  min-height: 35rem;
+  max-width: 72rem;
+  margin: 2rem auto;
+  color: #1c2d42;
+  border: 1px solid #cbd5e1;
+  border-radius: .75rem;
+  overflow: hidden;
+}
+.pilot-rfq-sidebar {
+  padding: 1.25rem;
+  background: #f1f5f9;
+  border-inline-end: 1px solid #cbd5e1;
+}
+.pilot-rfq-sidebar nav { display: grid; gap: .3rem; margin-top: 1rem; }
+.pilot-rfq-sidebar nav a { padding: .5rem; border-radius: .35rem; overflow-wrap: anywhere; }
+.pilot-rfq-sidebar [aria-current="page"] { background: #dbeafe; font-weight: 600; }
+.pilot-rfq-chat { display: flex; flex-direction: column; min-width: 0; }
+.pilot-rfq-chat > header, .pilot-rfq-chat > p { padding: 1rem 1.5rem; }
+.pilot-rfq-history { flex: 1; min-height: 15rem; max-height: 55vh; overflow: auto; padding: 0 1.5rem 1rem; }
+.pilot-rfq-messages { display: grid; gap: .8rem; padding: 0; list-style: none; }
+.pilot-rfq-messages li {
+  width: fit-content;
+  max-width: 85%;
+  padding: .7rem .9rem;
+  border-radius: .6rem;
+  background: #f1f5f9;
+  overflow-wrap: anywhere;
+}
+.pilot-rfq-messages p { white-space: pre-wrap; margin: .25rem 0 0; }
+.pilot-rfq-messages .pilot-rfq-buyer { justify-self: end; background: #dbeafe; }
+.pilot-rfq-composer { padding: .8rem 1.5rem; border-top: 1px solid #cbd5e1; }
+.pilot-rfq-composer textarea { width: 100%; resize: vertical; }
+.pilot-rfq-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.pilot-rfq-actions button[type="submit"] { margin-inline-start: auto; }
+.pilot-rfq [role="alert"] { color: #9b2226; }
+@media (max-width: 640px) {
+  .pilot-rfq { grid-template-columns: 1fr; margin: 1rem; }
+  .pilot-rfq-sidebar { border-inline-end: 0; border-bottom: 1px solid #cbd5e1; }
+  .pilot-rfq-sidebar nav { max-height: 9rem; overflow: auto; }
+}
