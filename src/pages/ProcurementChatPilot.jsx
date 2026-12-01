@@ -45,6 +45,29 @@ function FileLink({ path, filename, onError }) {
   return <a href={api.getUri({ url: path })} onClick={follow}>Download</a>;
 }
 
+function AttachmentReceipt({ receipt }) {
+  if (!receipt) return null;
+  const units = receipt.units || [];
+  const read = units.filter(unit => unit.read === unit.planned).length;
+  const label = receipt.status === 'read by Groq' ? 'Read by Groq' :
+    receipt.status === 'partially read' ? 'Partially read' : 'Local extraction only';
+  return <details>
+    <summary>{label}{receipt.reused && ' · reused'}</summary>
+    <p>{receipt.successful} of {receipt.attempted} Groq calls completed
+      {receipt.models?.length > 0 && ' · ' + receipt.models.join(', ')}.</p>
+    {units.length > 0 && <p>{read} of {units.length} source sections read
+      {receipt.evidenceTypes?.length > 0 && ' · ' + receipt.evidenceTypes.map(type => type.replaceAll('_', ' ')).join(', ')}.</p>}
+    <p>Groq source validation {receipt.validation}.</p>
+    {receipt.localExtraction && <p>Local reader {receipt.localExtraction.replaceAll('_', ' ')}.</p>}
+    {!!receipt.reasonMessages?.length && <ul>{receipt.reasonMessages.map(reason => <li key={reason}>{reason}</li>)}</ul>}
+    {units.filter(unit => unit.unresolvedRows?.length).map(unit => <p key={unit.number}>
+      {unit.kind} {unit.number}, rows needing review {unit.unresolvedRows.join(', ')}.
+    </p>)}
+    {units.some(unit => unit.read < unit.planned) && <p>Incomplete sections{' '}
+      {units.filter(unit => unit.read < unit.planned).map(unit => unit.kind + ' ' + unit.number).join(', ')}.</p>}
+  </details>;
+}
+
 function RequestTable({ lines, onCorrect }) {
   if (!lines.length) return null;
   return <details className="pilot-request-table" open={lines.length <= 8}>
@@ -284,6 +307,7 @@ function RequisitionChat({ caseId, onActivity }) {
         <ul>{record.sources.map(source => <li key={source.id}>
           <strong>{source.purpose === 'quotation' ? 'Supplier quotation' : 'Request'}:</strong>{' '}
           {source.filename} <FileLink path={sourcePath(source.id)} filename={source.filename} onError={setError} />
+          <AttachmentReceipt receipt={source.understanding_receipt} />
         </li>)}</ul>
       </section>}
       {!!record?.pdfs.length && <section aria-label="Generated PDFs">
