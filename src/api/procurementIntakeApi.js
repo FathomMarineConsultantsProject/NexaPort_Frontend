@@ -100,6 +100,14 @@ export const generateSupplierRfq=async(id,rfqId,body)=>(await axiosClient.post(`
 export const markSupplierRfqStatus=async(id,rfqId,status)=>(await axiosClient.post(`${base}/${id}/supplier-rfqs/${rfqId}/status`,{status})).data.data;
 export const downloadSupplierRfq=async(id,documentId)=>(await axiosClient.get(`${base}/${id}/supplier-rfqs/documents/${documentId}`,{responseType:'blob'})).data;
 
+export async function extractRequisitionWithAi(id,file,signal){
+ const form=new FormData();
+ form.append('file',file);
+ return (await axiosClient.post(`${base}/${id}/requisition-ai`,form,{
+  headers:{'Content-Type':undefined},timeout:190000,signal,
+ })).data.data;
+}
+
 export async function extractRequisitionFallback(id,file){
  try {
   const hosted=import.meta.env.PROD||import.meta.env.VITE_API_MODE!=='local';
