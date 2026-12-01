@@ -1,35 +1,29 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axiosClient.js';
+import PilotRfqPdfPreview from './PilotRfqPdfPreview.jsx';
 import './ProcurementChatPilot.css';
 
 const endpoint = '/procurement/chat-pilot';
 const page = '/procurement/chat-pilot';
 const errorText = error => error.response?.data?.message || error.message || 'Request failed';
 
-function FileLink({ path, filename, open = false, onError }) {
+function FileLink({ path, filename, onError }) {
   async function follow(event) {
     event.preventDefault();
-    // Reserve the tab during the click. Fetch through the authenticated client.
-    const tab = open ? window.open('about:blank', '_blank') : null;
-    if (tab) tab.opener = null;
     try {
       const { data } = await api.get(path, { responseType: 'blob' });
       const href = URL.createObjectURL(data);
-      if (tab) tab.location.replace(href);
-      else {
-        const link = document.createElement('a');
-        link.href = href;
-        link.download = filename;
-        link.click();
-      }
+      const link = document.createElement('a');
+      link.href = href;
+      link.download = filename;
+      link.click();
       window.setTimeout(() => URL.revokeObjectURL(href), 60_000);
     } catch (error) {
-      tab?.close();
       onError(errorText(error));
     }
   }
-  return <a href={api.getUri({ url: path })} onClick={follow}>{open ? 'Open' : 'Download'}</a>;
+  return <a href={api.getUri({ url: path })} onClick={follow}>Download</a>;
 }
 
 function ExtractionDetails({ record, casePath, onError, onRecord }) {
@@ -90,6 +84,9 @@ function RequisitionChat({ caseId, onActivity }) {
   const [file, setFile] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [preview, setPreview] = useState(null);
+  const previewTrigger = useRef(null);
+  const previewScrollTop = useRef(0);
   const input = useRef(null);
   const history = useRef(null);
   const requestId = useRef(null);
@@ -108,6 +105,13 @@ function RequisitionChat({ caseId, onActivity }) {
   useEffect(() => {
     if (history.current) history.current.scrollTop = history.current.scrollHeight;
   }, [record?.messages.length]);
+
+  useEffect(() => {
+    if (preview || !previewTrigger.current) return;
+    if (history.current) history.current.scrollTop = previewScrollTop.current;
+    previewTrigger.current.focus({ preventScroll: true });
+    previewTrigger.current = null;
+  }, [preview]);
 
   async function send(event) {
     event.preventDefault();
@@ -138,7 +142,7 @@ function RequisitionChat({ caseId, onActivity }) {
   const sourcePath = id => casePath + '/sources/' + id + '/download';
   return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
     <header><h2>{record?.title || 'Requisition'}</h2></header>
-    <div className="pilot-rfq-history" ref={history}>
+    <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}>
       {error && <p role="alert">{error}</p>}
       {!record && !error && <p role="status">Loading requisition…</p>}
       {record && !record.messages.length && <p>Attach an Excel spreadsheet and ask for an RFQ.</p>}
@@ -164,7 +168,11 @@ function RequisitionChat({ caseId, onActivity }) {
           const path = casePath + '/pdfs/' + pdf.id;
           return <li key={pdf.id}>
             <strong>RFQ for {pdf.supplier_name}</strong>{' '}
-            <FileLink path={path} filename={pdf.filename} open onError={setError} />{' · '}
+            <button type="button" onClick={event => {
+              previewTrigger.current = event.currentTarget;
+              previewScrollTop.current = history.current?.scrollTop || 0;
+              setPreview({ path, filename: pdf.filename });
+            }}>Open</button>{' · '}
             <FileLink path={path} filename={pdf.filename} onError={setError} />
           </li>;
         })}</ul>
@@ -172,7 +180,8 @@ function RequisitionChat({ caseId, onActivity }) {
       {!!record?.sources.length && <ExtractionDetails record={record} casePath={casePath}
         onError={setError} onRecord={setRecord} />}
     </div>
-    <form className="pilot-rfq-composer" onSubmit={send}>
+    {preview && <PilotRfqPdfPreview key={preview.path} {...preview} onClose={() => setPreview(null)} />}
+    <form className="pilot-rfq-composer" onSubmit={send} hidden={Boolean(preview)}>
       <textarea aria-label="Message" placeholder="Generate an RFQ from this file"
         rows={3} maxLength={8000} disabled={busy || !record} value={text}
         onChange={event => { requestId.current = null; setText(event.target.value); }} />
