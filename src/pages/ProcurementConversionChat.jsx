@@ -1,6 +1,7 @@
 import {useEffect,useRef,useState} from 'react';
 import {Link,useNavigate,useParams} from 'react-router-dom';
 import api from '../api/axiosClient.js';
+import {postConversionTurn} from '../api/procurementConversionUpload.js';
 import './ProcurementChatPilot.css';
 
 const endpoint = '/procurement/conversion-chat';
@@ -10,7 +11,11 @@ const targets = {request:'RFQ list',quotation:'Supplier quotation'};
 
 function DraftPreview({draft}) {
   return <section aria-label="Conversion preview">
-    <h3>{targets[draft.target]} · {draft.lines.length} lines</h3>
+    <h3>{draft.forSupplier ? 'Supplier quotation form' : targets[draft.target]} · {draft.lines.length} lines</h3>
+    {draft.validation?.recognized && <p>Template recognized by the manual importer · {draft.validation.manualRows} rows read.
+      {draft.validation.importReady ? ' Ready to open as a manual draft.' : ' Review the outstanding fields before importing.'}</p>}
+    <p>{draft.forSupplier ? 'Send this unpriced form to the supplier to complete.' :
+      'Check the extracted data against the original source before finalizing.'}</p>
     <dl>{Object.entries(draft.fields).filter(([,value])=>value).map(([field,value])=><div key={field}>
       <dt>{field.replace(/([A-Z])/g,' $1')}</dt><dd>{value}</dd>
     </div>)}</dl>
@@ -26,7 +31,7 @@ function DraftPreview({draft}) {
           <td>{row.item || '—'}<br/><small>{row.stableLineId}</small></td>
           <td>{row.description}<div>{[row.impaCode && 'IMPA '+row.impaCode,row.makerReference].filter(Boolean).join(' · ')}</div></td>
           <td>{row.quantity ?? '—'} {row.uom}</td>
-          {draft.target==='quotation' && <td>{row.quoteStatus}<br/>{row.unitPrice == null ? 'Price blank' : (row.currency || draft.fields.currency || '')+' '+row.unitPrice}
+          {draft.target==='quotation' && <td>{row.quoteStatus || (draft.forSupplier ? 'Supplier to complete' : 'Status blank')}<br/>{row.unitPrice == null ? 'Price blank' : (row.currency || draft.fields.currency || '')+' '+row.unitPrice}
             {row.packBasis && <div>{row.packBasis}</div>}{row.lineDiscount != null && <div>Discount {row.lineDiscount}</div>}
             {row.lineTotal != null && <div>Printed line total {row.lineTotal}</div>}</td>}
           <td>{row.location}{row.sourceEvidence && <details><summary>Original evidence</summary>{row.sourceEvidence}</details>}
@@ -35,6 +40,7 @@ function DraftPreview({draft}) {
       </table></div>
     </details>
     {draft.target==='quotation' && <details><summary>Order charges and printed totals</summary>
+      {draft.forSupplier && <p>Freight and totals are blank for the supplier to fill in.</p>}
       <ul>{draft.charges.map((charge,index)=><li key={index}>{charge.label || charge.kind} · {charge.currency} {charge.amount ?? 'Blank'} {charge.location}</li>)}
         {Object.entries(draft.printedTotals).map(([label,amount])=><li key={label}>Printed {label==='total' ? 'grand total' : label} · {draft.fields.currency} {amount ?? 'Blank'}</li>)}</ul>
     </details>}
@@ -46,6 +52,7 @@ function Conversion({id,onActivity}) {
   const input = useRef(null);
   const [record,setRecord] = useState(null);
   const [file,setFile] = useState(null);
+  const [target,setTarget] = useState('');
   const [instruction,setInstruction] = useState('');
   const [email,setEmail] = useState('');
   const [error,setError] = useState('');
@@ -57,7 +64,10 @@ function Conversion({id,onActivity}) {
 
   useEffect(()=>{
     const controller = new AbortController();
-    api.get(path,{signal:controller.signal}).then(response=>setRecord(response.data.data))
+    api.get(path,{signal:controller.signal}).then(response=>{
+      setRecord(response.data.data);
+      setTarget(response.data.data.target || '');
+    })
       .catch(error=>{if(!controller.signal.aborted)setError(errorText(error))});
     return ()=>controller.abort();
   },[path]);
@@ -65,25 +75,27 @@ function Conversion({id,onActivity}) {
   async function send(local=false) {
     const body = local && !instruction.trim() ? last?.instruction || '' : instruction.trim();
     const previous = lastSubmission.current;
-    const requestId = previous && previous.body===body && previous.file===file && previous.email===email && previous.local===local ?
+    const requestId = previous && previous.body===body && previous.file===file && previous.email===email && previous.local===local && previous.target===target ?
       previous.requestId : crypto.randomUUID();
-    lastSubmission.current = {body,file,email,local,requestId};
-    const form = new FormData();
-    form.append('requestId',requestId);
-    form.append('instruction',body);
-    if (local) form.append('local','1');
-    if (file) form.append('file',file);
-    if (email.trim()) form.append('email',email);
+    lastSubmission.current = {body,file,email,local,target,requestId};
     setBusy(true);
     setError('');
     try {
-      const response = await api.post(path+'/turns',form,{timeout:180000});
-      setRecord(response.data.data);
+      const response = await postConversionTurn(api,path,{requestId,instruction:body,target,local,file,email:email.trim()});
+      const updated = response.data.data;
+      setRecord(updated);
+      setTarget(updated.target || target);
       lastSubmission.current = null;
-      setInstruction('');setEmail('');setFile(null);
-      if (input.current) input.current.value='';
+      if (updated.turns.at(-1)?.status === 'converted') setInstruction('');
+      if (updated.filename) {
+        setEmail('');setFile(null);
+        if (input.current) input.current.value='';
+      }
       onActivity();
-    } catch (error) {setError(errorText(error));}
+    } catch (error) {
+      const source = file?.name || (email.trim() ? 'Pasted email' : record?.filename);
+      setError([source,errorText(error)].filter(Boolean).join(' · '));
+    }
     finally {setBusy(false);}
   }
 
@@ -121,11 +133,13 @@ function Conversion({id,onActivity}) {
     <header><h2>Convert a document</h2></header>
     <div className="pilot-rfq-history">
       {error && <p role="alert">{error}</p>}
-      {record?.filename && <p>{record.filename} <button type="button" onClick={()=>download('source')}>Download original</button></p>}
+      {record?.filename && <p>Source: {record.filename} <button type="button" onClick={()=>download('source')}>Download original</button></p>}
       <ol className="pilot-rfq-messages">{record?.turns.map(turn=><li key={turn.id}>
         <strong>Buyer</strong><p>{turn.instruction}</p><strong>Conversion assistant</strong><p>{turn.reply}</p>
-        <small>{turn.provider.state==='completed' ? 'Groq turn completed' : turn.provider.state==='local' ?
-          'Local conversion' : turn.provider.attempted ? 'Groq request failed' : 'Groq unavailable'}</small>
+        <small>Provider: {turn.provider.state==='completed' ? 'Groq completed' : turn.provider.state==='local' ?
+          'Local reader selected' : turn.provider.attempted ? 'Groq request failed' : 'Groq unavailable'}</small>
+        {turn.status && <div>Conversion: {turn.status==='converted' ? 'Workbook prepared' :
+          turn.status==='needs_target' ? 'Choose a target' : 'Workbook could not be prepared for this turn'}</div>}
       </li>)}</ol>
       {record?.draft && <>
         <DraftPreview draft={record.draft}/>
@@ -137,7 +151,8 @@ function Conversion({id,onActivity}) {
               {options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
             </select>
           </label>}
-          <button type="button" disabled={busy || record.draft.target==='quotation' && options!==null && !requisition} onClick={handoff}>Use in manual procurement</button>
+          {!record.draft.forSupplier && <button type="button" disabled={busy || !record.draft.validation?.importReady ||
+            record.draft.target==='quotation' && options!==null && !requisition} onClick={handoff}>Use in manual procurement</button>}
         </div>
         {record.draft.target==='quotation' && options?.length===0 && <p>Save the request items in a manual requisition before adding its quotation.</p>}
       </>}
@@ -146,14 +161,22 @@ function Conversion({id,onActivity}) {
       onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(!busy && !record?.filename && !email.trim())setFile(event.dataTransfer.files[0] || null);}}>
       {!record?.filename && !file && <label>Paste an email<textarea value={email} maxLength={32000} rows={2} disabled={busy}
         onChange={event=>setEmail(event.target.value)}/></label>}
-      {!record?.filename && <label>Attach document<input ref={input} type="file" disabled={busy || Boolean(email.trim())}
-        accept=".pdf,.docx,.xls,.xlsx,.csv,.doc,.eml,.txt,.png,.jpg,.jpeg,.tif,.tiff"
-        onChange={event=>setFile(event.target.files[0] || null)}/></label>}
+      <div className="pilot-rfq-actions">
+        {!record?.filename && <label>Attach document<input ref={input} type="file" disabled={busy || Boolean(email.trim())}
+          accept=".pdf,.docx,.xls,.xlsx,.csv,.doc,.eml,.txt,.png,.jpg,.jpeg,.tif,.tiff"
+          onChange={event=>setFile(event.target.files[0] || null)}/></label>}
+        <label>Convert to <select value={target} disabled={busy} onChange={event=>{setTarget(event.target.value);setOptions(null);setRequisition('');}}>
+          <option value="">Choose a template</option>
+          <option value="request">RFQ list</option>
+          <option value="quotation">Supplier quotation</option>
+        </select></label>
+      </div>
       {file && <p>{file.name} <button type="button" disabled={busy} onClick={()=>{setFile(null);input.current.value='';}}>Remove</button></p>}
-      <label>Instruction<textarea value={instruction} maxLength={4000} rows={2} disabled={busy}
+      <label>Instruction (optional)<textarea value={instruction} maxLength={4000} rows={2} disabled={busy}
         placeholder='Convert this to our RFQ template' onChange={event=>setInstruction(event.target.value)}/></label>
       <div className="pilot-rfq-actions">
-        <button type="submit" disabled={busy || !record || !(file || email.trim() || instruction.trim())}>{busy ? 'Working…' : 'Send'}</button>
+        <button type="submit" className="intake-primary" disabled={busy || !record || !(record.filename || file || email.trim()) ||
+          !(target || instruction.trim())}>{busy ? 'Working…' : record?.draft?.target===target && instruction.trim() ? 'Send' : 'Convert'}</button>
         {last?.provider.state==='unavailable' && <button type="button" disabled={busy || !record.filename} onClick={()=>send(true)}>Convert locally</button>}
       </div>
     </form>
