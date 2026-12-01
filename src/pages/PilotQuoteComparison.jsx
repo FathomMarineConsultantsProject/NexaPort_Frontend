@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { memo, useState } from 'react';
 import api from '../api/axiosClient.js';
 
 const shown = value => value == null || value === '' ? 'Not supplied' : value;
@@ -62,7 +62,7 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
   </tr>;
 }
 
-export default function PilotQuoteComparison({ comparison, casePath, onComparison, onError, renderDownload }) {
+function PilotQuoteComparison({ comparison, casePath, onComparison, onError, renderDownload }) {
   const { items, offers, quotes, revisionId } = comparison;
   const linked = new Map();
   for (const offer of offers) {
@@ -116,3 +116,5 @@ export default function PilotQuoteComparison({ comparison, casePath, onCompariso
     {!!linked.get(null)?.length && <section><h4>Unmatched, extras, and alternatives</h4>{table(linked.get(null))}</section>}
   </section>;
 }
+
+export default memo(PilotQuoteComparison);

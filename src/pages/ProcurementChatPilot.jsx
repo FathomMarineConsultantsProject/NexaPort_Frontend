@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axiosClient.js';
 import PilotQuoteComparison from './PilotQuoteComparison.jsx';
@@ -8,6 +8,24 @@ import './ProcurementChatPilot.css';
 const endpoint = '/procurement/chat-pilot';
 const page = '/procurement/chat-pilot';
 const errorText = error => error.response?.data?.message || error.message || 'Request failed';
+
+function comparisonDiagnosticsEnabled() {
+  try {
+    return import.meta.env.DEV && sessionStorage.getItem('pilotComparisonDiagnostics') === '1';
+  } catch {
+    return false;
+  }
+}
+
+function comparisonDiagnostic(step, metadata) {
+  if (!comparisonDiagnosticsEnabled()) return;
+  performance.mark('pilot-comparison:' + step);
+  console.debug('[procurement pilot comparison]', step, metadata ?? {});
+}
+
+function profileComparison(_id, phase, actualDuration) {
+  comparisonDiagnostic('comparison-commit', { phase, renderMs: Math.round(actualDuration) });
+}
 
 function FileLink({ path, filename, onError }) {
   async function follow(event) {
@@ -139,10 +157,18 @@ function RequisitionChat({ caseId, onActivity }) {
   const history = useRef(null);
   const requestId = useRef(null);
   const casePath = endpoint + '/' + caseId;
+  const updateComparison = useCallback(comparison => {
+    setRecord(current => ({ ...current, comparison }));
+  }, []);
+  const renderSourceDownload = useCallback((id, filename) => id && (
+    <FileLink path={casePath + '/sources/' + id + '/download'} filename={filename} onError={setError} />
+  ), [casePath]);
 
   useEffect(() => {
     const controller = new AbortController();
+    comparisonDiagnostic('open-case-get-start');
     api.get(casePath, { signal: controller.signal }).then(response => {
+      comparisonDiagnostic('open-case-get-done', { hasComparison: Boolean(response.data.data.comparison) });
       setRecord(response.data.data);
     }).catch(error => {
       if (!controller.signal.aborted) setError(errorText(error));
@@ -151,7 +177,10 @@ function RequisitionChat({ caseId, onActivity }) {
   }, [casePath]);
 
   useEffect(() => {
-    if (history.current) history.current.scrollTop = history.current.scrollHeight;
+    if (!history.current) return;
+    comparisonDiagnostic('history-scroll-start');
+    history.current.scrollTop = history.current.scrollHeight;
+    comparisonDiagnostic('history-scroll-done');
   }, [record?.messages.length]);
 
   useEffect(() => {
@@ -175,9 +204,15 @@ function RequisitionChat({ caseId, onActivity }) {
       form.append('attachmentPurpose', attachmentPurpose);
       if (attachmentPurpose === 'quotation') form.append('supplier', quoteSupplier);
     }
+    let failureStage = 'send-post';
     try {
+      comparisonDiagnostic('send-post-start');
       await api.post(casePath + '/messages', form, { headers: { 'Content-Type': undefined } });
+      comparisonDiagnostic('send-post-done');
+      failureStage = 'send-case-get';
+      comparisonDiagnostic('send-case-get-start');
       const { data } = await api.get(casePath);
+      comparisonDiagnostic('send-case-get-done', { hasComparison: Boolean(data.data.comparison) });
       setRecord(data.data);
       setText('');
       setFile(null);
@@ -185,8 +220,10 @@ function RequisitionChat({ caseId, onActivity }) {
       setQuoteSupplier('');
       requestId.current = null;
       if (input.current) input.current.value = '';
+      comparisonDiagnostic('sidebar-refresh-requested');
       onActivity();
     } catch (error) {
+      comparisonDiagnostic('send-failed', { stage: failureStage, status: error.response?.status ?? null });
       setError(errorText(error));
     } finally {
       setBusy(false);
@@ -214,6 +251,10 @@ function RequisitionChat({ caseId, onActivity }) {
     </>;
   }
   const sourcePath = id => casePath + '/sources/' + id + '/download';
+  const comparison = record?.comparison && (
+    <PilotQuoteComparison comparison={record.comparison} casePath={casePath}
+      onComparison={updateComparison} onError={setError} renderDownload={renderSourceDownload} />
+  );
   return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
     <header><h2>{record?.title || 'Requisition'}</h2></header>
     <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}>
@@ -251,10 +292,8 @@ function RequisitionChat({ caseId, onActivity }) {
       </section>}
       {!!record?.sources.length && <ExtractionDetails record={record} casePath={casePath}
         onError={setError} onRecord={setRecord} />}
-      {record?.comparison && <PilotQuoteComparison comparison={record.comparison} casePath={casePath}
-        onComparison={comparison => setRecord(current => ({ ...current, comparison }))}
-        onError={setError}
-        renderDownload={(id, filename) => id && <FileLink path={sourcePath(id)} filename={filename} onError={setError} />} />}
+      {comparison && (comparisonDiagnosticsEnabled() ?
+        <Profiler id="pilot-comparison" onRender={profileComparison}>{comparison}</Profiler> : comparison)}
     </div>
     {preview && <PilotRfqPdfPreview key={preview.path} {...preview} onClose={() => setPreview(null)} />}
     <form className="pilot-rfq-composer" onSubmit={send} hidden={Boolean(preview)}>
