@@ -50,6 +50,7 @@ import ServiceRequests from "./pages/ServiceRequests";
 import { RequisitionList,RequisitionEditor } from "./pages/ProcurementRequisitions";
 import {IntakeList,IntakeCreate,IntakeWorkspace,ProcurementDashboard} from "./pages/ProcurementIntake";
 import ProcurementRfqLinkAdmin from "./pages/ProcurementRfqLinkAdmin";
+import ProcurementChatPilot from "./pages/ProcurementChatPilot";
 import { SubmittedRequests,SubmittedRequestDetail,PurchaserInbox,PurchaserRequestDetail,AssignmentQueue } from "./pages/ProcurementWorkflow";
 import { QuickQuotationList,QuickQuotationEditor } from "./pages/QuickQuotations";
 import { SeniorApprovalQueue,PurchaseOrderList,PurchaseOrderDetail } from "./pages/ProcurementApprovals";
@@ -88,7 +89,7 @@ function GuestOnly({ children }) {
 function CompanyBoundary({ children }) {
   const location = useLocation();
   if (getRoleId() === 6 && !(postRegistrationV2 ? ["/dashboard", "/profile", "/onboarding", "/requests/new"] : ["/onboarding", "/profile"]).some(p => location.pathname.startsWith(p))) return <Navigate to={postRegistrationV2 ? "/dashboard" : "/onboarding"} replace />;
-  if (getRoleId() === 5 && !["/procurement/requisitions", "/procurement/purchaser", "/procurement/quick-quotations", "/procurement/purchase-orders", "/procurement/approvals", "/profile", "/choose-workspace"].some(p=>location.pathname.startsWith(p))) return <Navigate to="/procurement/requisitions" replace />;
+  if (getRoleId() === 5 && !["/procurement/requisitions", "/procurement/chat-pilot", "/procurement/purchaser", "/procurement/quick-quotations", "/procurement/purchase-orders", "/procurement/approvals", "/profile", "/choose-workspace"].some(p=>location.pathname.startsWith(p))) return <Navigate to="/procurement/requisitions" replace />;
   if (getRoleId() === 4 && isMaritimeCompany() && !["/company-profile", "/dashboard", "/profile", "/procurement/vendor", "/procurement/purchaser", "/procurement/requisitions", "/procurement/quick-quotations", "/procurement/purchase-orders", "/procurement/approvals"].some((p) => location.pathname.startsWith(p))) {
     return <Navigate to="/dashboard" replace />;
   }
@@ -145,6 +146,8 @@ const Shell = () => (
         <Route path="/procurement/overview" element={<ProcurementOnly><ProcurementDashboard /></ProcurementOnly>} />
         <Route path="/procurement/admin/rfq-links" element={<AdminOnly><ProcurementRfqLinkAdmin /></AdminOnly>} />
         <Route path="/procurement/requisitions" element={<ProcurementOnly><IntakeList /></ProcurementOnly>} />
+        <Route path="/procurement/chat-pilot" element={<ProcurementOnly><ProcurementChatPilot /></ProcurementOnly>} />
+        <Route path="/procurement/chat-pilot/:caseId" element={<ProcurementOnly><ProcurementChatPilot /></ProcurementOnly>} />
         <Route path="/procurement/requisitions/new" element={<ProcurementOnly><IntakeCreate /></ProcurementOnly>} />
         <Route path="/procurement/requisitions/legacy" element={<RequisitionRequesterOnly><RequisitionList /></RequisitionRequesterOnly>} />
         <Route path="/procurement/requisitions/legacy/:id" element={<RequisitionRequesterOnly><RequisitionEditor /></RequisitionRequesterOnly>} />
