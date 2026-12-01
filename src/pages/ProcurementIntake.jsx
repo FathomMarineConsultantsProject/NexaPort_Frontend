@@ -117,13 +117,14 @@ export function IntakeWorkspace(){const {id}=useParams();const [selectedFile,set
     result=mergePastedRequisition({details:{},items:[],warnings:[],pageCount:1},recovered);
    }else result=await extractRequisitionFallback(id,file);
    const needsFallback=!result||sourceType==='pdf'&&(requisitionNeedsPaste(result)||['clientReference','clientCompany','vesselName','title'].some(key=>!result.details?.[key]));
-   if(!directRequisitionAi&&needsFallback){
+   if(!directRequisitionAi&&(needsFallback||result?.layout==='csl')){
     try{
-     const fallback=await extractRequisitionFallback(id,file);
+     const shared=await extractRequisitionFallback(id,file);
+     const fallback=!needsFallback&&shared.layout!=='csl'?result:shared;
      const validDetails=value=>Object.fromEntries(Object.entries(value?.details||{}).filter(([,detail])=>detail));
-     const useFallback=!result?.items?.length||fallback.items.length>result.items.length||fallback.items.length===result.items.length&&requisitionNeedsPaste(result)&&!requisitionNeedsPaste(fallback);
+     const useFallback=fallback.layout==='csl'||!result?.items?.length||fallback.items.length>result.items.length||fallback.items.length===result.items.length&&requisitionNeedsPaste(result)&&!requisitionNeedsPaste(fallback);
      result={...(useFallback?fallback:result),details:{...validDetails(result),...validDetails(fallback)},detailsEvidence:{...result?.detailsEvidence,...fallback.detailsEvidence}};
-    }catch(error){if(!result)throw error;setPasteOpen(true)}
+    }catch(error){if(!result)throw error;if(needsFallback)setPasteOpen(true)}
    }
    const converted={documentId:crypto.randomUUID(),sourceType:sourceType==='eml'?'text':sourceType,pageCount:result.pageCount,details:result.details,...(result.detailsEvidence?{detailsEvidence:result.detailsEvidence}:{}),items:result.items,warnings:result.warnings};
    setPending(converted);if(requisitionNeedsPaste(converted))setPasteOpen(true);setPhase('extracted');await reviewRequisitionStages(converted);setNotice(directRequisitionAi?'AI draft ready. Check the items and quantities against the original before saving.':'Document extracted. Review the items, then save directly or optionally convert to PDF.');

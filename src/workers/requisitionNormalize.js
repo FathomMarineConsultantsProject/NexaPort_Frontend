@@ -66,7 +66,10 @@ export function extractRequisition(document){
   const numeric=items.map(i=>Number(i.clientItemNumber)).filter(Number.isInteger);
   if(numeric.length){for(let n=1;n<=Math.max(...numeric);n++)if(!counts.has(String(n)))warnings.push(warning('MISSING_ITEM_NUMBER',`Client item ${n} was not found`));}
   items.sort((a,b)=>Number(a.clientItemNumber)-Number(b.clientItemNumber)||a.sourceOrder-b.sourceOrder).forEach((item,index)=>item.displayPosition=index+1);
-  return {details,items,warnings,pageCount:document.metadata?.pageCount||document.metadata?.sheetCount||0,extractionMethod:document.extractionMethod};
+  const layout = document.fileType === 'pdf' && document.extractionMethod === 'text' &&
+    /^\s*Request For Quote No\./im.test(full) && /^\s*Shipsure Version\b/im.test(full) &&
+    /^\s*Item Qty UOM\b/im.test(full) ? 'csl' : undefined;
+  return {details,items,warnings,pageCount:document.metadata?.pageCount||document.metadata?.sheetCount||0,extractionMethod:document.extractionMethod,layout};
 }
 
 
