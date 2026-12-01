@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axiosClient.js';
+import PilotQuoteComparison from './PilotQuoteComparison.jsx';
 import PilotRfqPdfPreview from './PilotRfqPdfPreview.jsx';
 import './ProcurementChatPilot.css';
 
@@ -28,6 +29,8 @@ function FileLink({ path, filename, onError }) {
 
 function ExtractionDetails({ record, casePath, onError, onRecord }) {
   const [busy, setBusy] = useState(false);
+  const lineNumber = new Map();
+  const requestNames = new Map(record.sources.map(source => [source.id, source.filename]));
   async function submit(sourceId, action) {
     setBusy(true);
     try {
@@ -56,7 +59,7 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
   }
   return <details>
     <summary>Extraction details</summary>
-    {record.sources.map(source => <p key={source.id}>
+    {record.sources.filter(source => source.purpose !== 'quotation').map(source => <p key={source.id}>
       {source.filename}{' '}
       <button type="button" disabled={busy} onClick={() => submit(source.id, 'extract')}>Extract lines</button>{' '}
       <button type="button" disabled={busy} onClick={() => submit(source.id, 'check')}>Check for missing rows</button>
@@ -68,8 +71,11 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
     </p>)}
     <ul>{record.lines.map(line => {
       const current = { ...line.source_json, ...line.corrections_json };
+      const index = (lineNumber.get(line.source_id) || 0) + 1;
+      lineNumber.set(line.source_id, index);
       return <li key={line.id}><form onSubmit={event => correct(event, line)}>
-        {current.sourceReference} · {current.description} · {current.unit}{' '}
+        {requestNames.get(line.source_id)} · Line {index} · {current.sourceReference} · {current.description} · {current.unit}{' '}
+        {current.sourceMethod === 'ocr' && <small>Read with OCR</small>}{' '}
         <input name="quantity" aria-label={'Quantity for ' + current.sourceReference}
           type="number" min="0" step="any" required defaultValue={current.quantity} />{' '}
         <button type="submit">Save quantity</button>
@@ -82,6 +88,8 @@ function RequisitionChat({ caseId, onActivity }) {
   const [record, setRecord] = useState(null);
   const [text, setText] = useState('');
   const [file, setFile] = useState(null);
+  const [attachmentPurpose, setAttachmentPurpose] = useState('request');
+  const [quoteSupplier, setQuoteSupplier] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [preview, setPreview] = useState(null);
@@ -122,13 +130,18 @@ function RequisitionChat({ caseId, onActivity }) {
     const form = new FormData();
     form.append('requestId', requestId.current);
     form.append('text', text);
-    if (file) form.append('file', file);
+    if (file) {
+      form.append('file', file);
+      form.append('attachmentPurpose', attachmentPurpose);
+      if (attachmentPurpose === 'quotation') form.append('supplier', quoteSupplier);
+    }
     try {
       await api.post(casePath + '/messages', form, { headers: { 'Content-Type': undefined } });
       const { data } = await api.get(casePath);
       setRecord(data.data);
       setText('');
       setFile(null);
+      setQuoteSupplier('');
       requestId.current = null;
       if (input.current) input.current.value = '';
       onActivity();
@@ -145,7 +158,7 @@ function RequisitionChat({ caseId, onActivity }) {
     <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}>
       {error && <p role="alert">{error}</p>}
       {!record && !error && <p role="status">Loading requisition…</p>}
-      {record && !record.messages.length && <p>Attach a digital PDF or Excel spreadsheet and ask for an RFQ.</p>}
+      {record && !record.messages.length && <p>Attach a PDF, Excel, Word, or CSV request and ask to extract items, find suppliers, or generate an RFQ.</p>}
       <ol className="pilot-rfq-messages">
         {record?.messages.map(message => {
           const attached = record.sources.find(source => source.id === message.id);
@@ -159,6 +172,7 @@ function RequisitionChat({ caseId, onActivity }) {
       {!!record?.sources.length && <section aria-label="Attachments">
         <h3>Attachments</h3>
         <ul>{record.sources.map(source => <li key={source.id}>
+          <strong>{source.purpose === 'quotation' ? 'Supplier quotation' : 'Request'}:</strong>{' '}
           {source.filename} <FileLink path={sourcePath(source.id)} filename={source.filename} onError={setError} />
         </li>)}</ul>
       </section>}
@@ -167,7 +181,7 @@ function RequisitionChat({ caseId, onActivity }) {
         <ul>{record.pdfs.map(pdf => {
           const path = casePath + '/pdfs/' + pdf.id;
           return <li key={pdf.id}>
-            <strong>RFQ for {pdf.supplier_name}</strong>{' '}
+            <strong>RFQ for {pdf.supplier_name}</strong>{pdf.item_count > 0 && ' · ' + pdf.item_count + ' lines'}{' '}
             <button type="button" onClick={event => {
               previewTrigger.current = event.currentTarget;
               previewScrollTop.current = history.current?.scrollTop || 0;
@@ -179,14 +193,18 @@ function RequisitionChat({ caseId, onActivity }) {
       </section>}
       {!!record?.sources.length && <ExtractionDetails record={record} casePath={casePath}
         onError={setError} onRecord={setRecord} />}
+      {record?.comparison && <PilotQuoteComparison comparison={record.comparison} casePath={casePath}
+        onComparison={comparison => setRecord(current => ({ ...current, comparison }))}
+        onError={setError}
+        renderDownload={(id, filename) => id && <FileLink path={sourcePath(id)} filename={filename} onError={setError} />} />}
     </div>
     {preview && <PilotRfqPdfPreview key={preview.path} {...preview} onClose={() => setPreview(null)} />}
     <form className="pilot-rfq-composer" onSubmit={send} hidden={Boolean(preview)}>
-      <textarea aria-label="Message" placeholder="Generate an RFQ from this file"
+      <textarea aria-label="Message" placeholder="Extract items, generate an RFQ, or compare these quotes"
         rows={3} maxLength={8000} disabled={busy || !record} value={text}
         onChange={event => { requestId.current = null; setText(event.target.value); }} />
       <div className="pilot-rfq-actions">
-        <input type="file" ref={input} hidden accept=".pdf,.xlsx" onChange={event => {
+        <input type="file" ref={input} hidden accept=".pdf,.xls,.xlsx,.doc,.docx,.csv" onChange={event => {
           requestId.current = null;
           setFile(event.target.files[0] || null);
         }} />
@@ -196,6 +214,15 @@ function RequisitionChat({ caseId, onActivity }) {
           requestId.current = null;
           setFile(null);
         }}>Remove</button></span>}
+        {file && <label>Attachment type <select value={attachmentPurpose} disabled={busy}
+          onChange={event => { requestId.current = null; setAttachmentPurpose(event.target.value); }}>
+          <option value="request">Requisition</option>
+          <option value="quotation">Supplier quotation</option>
+        </select></label>}
+        {file && attachmentPurpose === 'quotation' && <label>Supplier (if known)
+          <input value={quoteSupplier} maxLength={240} disabled={busy}
+            onChange={event => { requestId.current = null; setQuoteSupplier(event.target.value); }} />
+        </label>}
         <button type="submit" disabled={busy || !record || (!text.trim() && !file)}>{busy ? 'Working…' : 'Send'}</button>
       </div>
     </form>

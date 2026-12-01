@@ -36,6 +36,14 @@
 .pilot-rfq-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
 .pilot-rfq-actions button[type="submit"] { margin-inline-start: auto; }
 .pilot-rfq [role="alert"] { color: #9b2226; }
+.pilot-comparison > section { margin: 1rem 0; }
+.pilot-comparison-scroll { overflow-x: auto; }
+.pilot-comparison table { width: 100%; min-width: 52rem; border-collapse: collapse; font-size: .9rem; }
+.pilot-comparison th, .pilot-comparison td { text-align: start; vertical-align: top; padding: .5rem; border-bottom: 1px solid #cbd5e1; }
+.pilot-comparison th { background: #f1f5f9; }
+.pilot-comparison td small, .pilot-comparison-label { display: block; margin-top: .3rem; }
+.pilot-comparison-label select { display: block; max-width: 11rem; }
+.pilot-comparison td ul { margin: 0; padding-inline-start: 1rem; }
 .pilot-rfq-pdf-preview { padding: 0 1.5rem 1.5rem; }
 .pilot-rfq-pdf-toolbar {
   display: flex;
