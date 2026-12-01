@@ -8,22 +8,10 @@ const reference = offer => [offer.filename, offer.sourcePage ? 'page ' + offer.s
   offer.supplier_line_number ? 'item ' + offer.supplier_line_number : 'row ' + (offer.sourceRow == null ? offer.source_order : offer.sourceRow + 1),
   offer.sourceCells?.join(', ')].filter(Boolean).join(' · ');
 
-function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, renderDownload }) {
-  const [busy, setBusy] = useState(false);
-  async function match(event) {
+function OfferRow({ offer, items, save, busy, renderDownload }) {
+  function match(event) {
     const value = event.target.value;
-    if (value === '') return;
-    setBusy(true);
-    try {
-      const { data } = await api.patch(casePath + '/comparison/offers/' + offer.id, {
-        itemId: value === 'extra' ? null : value, revisionId,
-      });
-      onComparison(data.data);
-    } catch (error) {
-      onError(error.response?.data?.message || 'Could not save the match.');
-    } finally {
-      setBusy(false);
-    }
+    if (value) save(offer.id, { action: 'match', itemId: value === 'extra' ? null : value });
   }
   const suggested = items.find(item => item.id === offer.match.suggestedItemId);
   const selected = items.find(item => item.id === offer.itemId);
@@ -40,7 +28,7 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
   const reasons = offer.blockers.filter(reason => !offer.sharedBlockers?.includes(reason));
   return <tr>
     <td><strong>{offer.supplier}</strong><br />{offer.description}
-      {offer.is_alternative && <div>Supplier alternative</div>}
+      {(offer.is_alternative || offer.match.status === 'alternative') && <div>Supplier alternative</div>}
       <small>{reference(offer)} {renderDownload(offer.sourceId, offer.filename)}</small>
       {offer.sourceEvidence && <details><summary>Source evidence</summary>{offer.sourceEvidence}</details>}
     </td>
@@ -54,21 +42,22 @@ function OfferRow({ offer, items, revisionId, casePath, onComparison, onError, r
         {offer.fx.quote} {shown(offer.convertedTotal)}
         {offer.convertedQuantity && ' for ' + Number(offer.convertedQuantity) + ' ' + (offer.uom || 'units')}</div>}</td>
     <td>Availability: {shown(offer.availability)}<br />Delivery: {shown(offer.delivery)}</td>
-    <td>{linkLabel}{selected && ' · item ' + selected.clientItemNumber}
-      {suggested && suggested.id !== offer.itemId && <div>System suggestion · item {suggested.clientItemNumber}</div>}
+    <td>{linkLabel}{selected && ' · item ' + selected.clientItemNumber + ' · ' + selected.description}
+      {suggested && suggested.id !== offer.itemId && <div>System suggestion · item {suggested.clientItemNumber} · {suggested.description}</div>}
       {offer.match.reason && <small>{offer.match.reason}</small>}
       {offer.catalogueEvidence && <details><summary>Catalogue evidence</summary>
         <div>{offer.catalogueEvidence.product}</div>
         {!!offer.catalogueEvidence.identifiers?.length && <small>{offer.catalogueEvidence.identifiers.map(item => item.display_value).join(', ')}</small>}
       </details>}
-      <label className="pilot-comparison-label">Match to item
-        <select aria-label={'Match offer ' + offer.source_order + ' from ' + offer.supplier}
+      {offer.excluded ? <button type="button" disabled={busy} onClick={() => save(offer.id, { action: 'undo' })}>Undo</button> : <><label className="pilot-comparison-label">Match to requested item
+        <select aria-label={'Match to requested item for offer ' + offer.source_order + ' from ' + offer.supplier}
           disabled={busy} value={value} onChange={match}>
           <option value="" disabled>{offer.linkStatus === 'saved_link_unavailable' ? 'Saved link unavailable' : 'Unresolved · choose an item'}</option>
           <option value="extra">Extra / outside the request</option>
-          {eligibleItems.map(item => <option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description.slice(0, 80)}</option>)}
+          {eligibleItems.map(item => <option key={item.id} value={item.id}>{item.clientItemNumber} · {item.description}</option>)}
         </select>
       </label>
+      <button type="button" disabled={busy} onClick={() => save(offer.id, { action: 'exclude' })}>Exclude from comparison</button></>}
     </td>
     <td>{reasons.length ? <ul>{reasons.map(reason => <li key={reason}>{reason}</li>)}</ul> :
       offer.blockers.length ? '—' : 'Comparable on the recorded item basis'}</td>
@@ -99,8 +88,23 @@ function FxSnapshot({ comparison }) {
 
 function PilotQuoteComparison({ comparison, casePath, onComparison, onError, renderDownload }) {
   const { items, offers, quotes, revisionId } = comparison;
+  const [busy, setBusy] = useState(false);
+  async function save(offerId, decision) {
+    setBusy(true);
+    try {
+      const { data } = await api.patch(casePath + '/comparison/offers/' + offerId, { ...decision, revisionId });
+      onComparison(data.data);
+    } catch (error) {
+      onError(error.response?.data?.message || 'Could not save the offer decision.');
+    } finally {
+      setBusy(false);
+    }
+  }
+  const reviewOffers = offers.filter(offer => offer.needsMatchReview);
+  const excluded = offers.filter(offer => offer.excluded);
   const linked = new Map();
   for (const offer of offers) {
+    if (offer.excluded || !offer.itemId) continue;
     if (!linked.has(offer.itemId)) linked.set(offer.itemId, []);
     linked.get(offer.itemId).push(offer);
   }
@@ -109,17 +113,21 @@ function PilotQuoteComparison({ comparison, casePath, onComparison, onError, ren
       <thead><tr><th>Supplier and offer</th><th>Quantity / unit</th><th>Price</th>
         <th>Availability / delivery</th><th>Request link</th><th>Compatibility and cost limits</th></tr></thead>
       <tbody>{rows.map(offer => <OfferRow key={offer.id} {...{
-        offer, items, revisionId, casePath, onComparison, onError, renderDownload,
+        offer, items, save, busy, renderDownload,
       }} />)}</tbody>
     </table></div>;
   }
   return <section className="pilot-comparison" aria-label="Saved quotation comparison">
     <h3>Quotation comparison{comparison.target && ' in ' + comparison.target}</h3>
+    <p aria-live="polite">{comparison.orderWinner ?
+      'Lowest comparable order: ' + comparison.orderWinner.suppliers.join(' and ') + ' · ' + comparison.target + ' ' + comparison.orderWinner.amount :
+      'No whole-order recommendation on the current offers.'}</p>
     <FxSnapshot comparison={comparison} />
     {!!comparison.reviewSummary?.quoteNotes.length && <ul aria-label="Quotation checks">{comparison.reviewSummary.quoteNotes.map(({supplier,notes}) =>
       <li key={supplier}>{supplier} · {notes.join(' · ')}</li>)}</ul>}
     <details>
       <summary>Quotation totals, charges, and extraction notes</summary>
+      {!!comparison.excludedSources?.length && <p>Quotation files excluded from this comparison: {comparison.excludedSources.join(', ')}</p>}
       {!!comparison.orderTotals?.length && <ul>{comparison.orderTotals.map((row, index) =>
         <li key={index}>{row.supplier || 'Unidentified supplier'} · {row.error || comparison.target + ' ' + row.total}</li>)}</ul>}
       <ul>{quotes.map(quote => <li key={quote.id}>
@@ -148,7 +156,11 @@ function PilotQuoteComparison({ comparison, casePath, onComparison, onError, ren
       </p>}
       {linked.has(item.id) ? table(linked.get(item.id)) : <p>No linked offer for this item.</p>}
     </section>)}
-      {!!linked.get(null)?.length && <section><h4>Unmatched, extras, and alternatives</h4>{table(linked.get(null))}</section>}
+    </details>
+    <details key={reviewOffers.length > 0 ? 'review' : 'clear'} open>
+      <summary>Unmatched, extras, and alternatives ({reviewOffers.length})</summary>
+      {reviewOffers.length > 0 ? table(reviewOffers) : <p>No offers need review.</p>}
+      {excluded.length > 0 && <section><h4>Excluded from comparison ({excluded.length})</h4>{table(excluded)}</section>}
     </details>
   </section>;
 }
