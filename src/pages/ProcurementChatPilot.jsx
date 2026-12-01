@@ -58,6 +58,21 @@ function AttachmentReceipt({ receipt }) {
     {units.length > 0 && <p>{read} of {units.length} source sections read
       {receipt.evidenceTypes?.length > 0 && ' · ' + receipt.evidenceTypes.map(type => type.replaceAll('_', ' ')).join(', ')}.</p>}
     <p>Groq source validation {receipt.validation}.</p>
+    {receipt.stages && <p>
+      Source candidates {receipt.stages.sourceRowCandidates} · proposed {receipt.stages.modelProposedRows} ·
+      decoded {receipt.stages.decodedRows} · validated {receipt.stages.validatedRows} ·
+      saved offers {receipt.stages.savedOffers}.
+      {receipt.stages.layoutRecoveredRows > 0 && ' Layout recovery supplied or corrected ' +
+        receipt.stages.layoutRecoveredRows + ' row(s).'}
+    </p>}
+    {!!Object.keys(receipt.stages?.finishReasons || {}).length && <p>
+      Provider finish {Object.entries(receipt.stages.finishReasons).map(([label, count]) =>
+        label.replaceAll('_', ' ') + ' (' + count + ')').join(', ')}.
+    </p>}
+    {!!Object.keys(receipt.stages?.rejections || {}).length && <p>
+      Rejected citations {Object.entries(receipt.stages.rejections).map(([label, count]) =>
+        label.replaceAll('_', ' ') + ' (' + count + ')').join(', ')}.
+    </p>}
     {receipt.localExtraction && <p>Local reader {receipt.localExtraction.replaceAll('_', ' ')}.</p>}
     {!!receipt.reasonMessages?.length && <ul>{receipt.reasonMessages.map(reason => <li key={reason}>{reason}</li>)}</ul>}
     {units.filter(unit => unit.unresolvedRows?.length).map(unit => <p key={unit.number}>
