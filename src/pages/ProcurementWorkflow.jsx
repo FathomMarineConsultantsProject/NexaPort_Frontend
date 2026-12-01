@@ -1,7 +1,7 @@
 import { useEffect,useState } from 'react';
 import { Link,useParams,useSearchParams } from 'react-router-dom';
 import { assignPurchaser,bindProcurementVendor,searchProcurementVendors,compareSupplierQuotes,createPurchaserRfq,getPurchaserRfq,getPurchaserRequisition,getSubmittedRequisition,grantPurchaser,grantSeniorPurchaser,listAssignmentQueue,listSupplierComparisons,listManualSupplierQuotes,listSupplierQuoteDocuments,uploadSupplierQuoteDocument,downloadSupplierQuoteDocument,listPurchaserInbox,listPurchasers,listSubmittedRequisitions,recordManualSupplierQuote,requestQuoteApproval,searchPurchaserCandidates } from '../api/procurementApi';
-import './ProcurementRequisitions.css';
+import './ProcurementIntake.css';
 
 const message=error=>error.response?.data?.message||'Unable to load requisitions';
 const date=value=>value?new Date(value).toLocaleDateString():'—';

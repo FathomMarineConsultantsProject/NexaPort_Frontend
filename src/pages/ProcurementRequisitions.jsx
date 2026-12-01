@@ -3,7 +3,7 @@ import { Link,useNavigate,useParams } from 'react-router-dom';
 import { createRequisition,getRequisition,getRequisitionContext,listRequisitions,updateRequisition,submitRequisition } from '../api/procurementApi';
 import { searchCatalog } from '../api/catalogApi';
 import { getPorts } from '../api/portApi';
-import './ProcurementRequisitions.css';
+import './ProcurementIntake.css';
 
 const newLine=()=>({lineType:'good',catalogProductId:null,impaCode:'',description:'',quantity:'1',uom:'',remarks:''});
 const empty=()=>({companyId:'',vesselId:'',destinationPortId:'',title:'',requiredDeliveryDate:'',priority:'normal',remarks:'',lines:[newLine()]});
