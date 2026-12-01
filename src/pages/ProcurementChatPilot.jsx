@@ -7,6 +7,29 @@ import './ProcurementChatPilot.css';
 
 const endpoint = '/procurement/chat-pilot';
 const page = '/procurement/chat-pilot';
+function documentAnswerOrigin(question) {
+  if (!question) return null;
+  const lastProvider = question.providers?.at(-1)?.provider;
+  const provider = { groq:'Groq', gemini:'Gemini' }[lastProvider] || 'Provider';
+  const labels = {
+    local: question.grounded ? 'Verified local lookup' : 'Local lookup · no verified figures',
+    groq: 'Groq answer · source verified',
+    gemini: 'Gemini layout answer · source verified',
+    local_after_failure: 'Local lookup · ' + provider + ' call failed',
+    local_after_rejection: 'Local lookup · ' + provider + ' response did not resolve the missing figures',
+    provider_unverified: provider + ' response received · no verified answer',
+    provider_failed: provider + ' call failed',
+    provider_unavailable: 'Provider unavailable · no call made',
+    no_lookup: 'No provider call',
+  };
+  if (question.attribution) return labels[question.attribution] || null;
+  const completed = question.providers?.filter(attempt => attempt.outcome === 'ok').at(-1);
+  if (completed?.provider === 'groq' && question.grounded) return labels.groq;
+  if (completed?.provider === 'gemini' && question.grounded) return labels.gemini;
+  if (completed) return labels.provider_unverified;
+  return 'Answer origin unavailable';
+}
+
 const errorText = error => error.response?.data?.message || error.message || 'Request failed';
 
 function comparisonDiagnosticsEnabled() {
@@ -310,10 +333,12 @@ function RequisitionChat({ caseId, onActivity }) {
         {record?.messages.map(message => {
           const attached = record.sources.find(source => source.id === message.id);
           const details = message.details_json || {};
+          const answerOrigin = documentAnswerOrigin(details.documentQuestion);
           return <li key={message.id} className={message.kind === 'user' ? 'pilot-rfq-buyer' :
             details.requestSourceId ? 'pilot-rfq-request' : ''}>
             <strong>{message.kind === 'user' ? 'Buyer' : 'Procurement assistant'}</strong>
             <p>{message.body}</p>
+            {answerOrigin && <small>{answerOrigin}</small>}
             {details.documentQuestion?.citations?.length > 0 && <ul aria-label="Answer sources">
               {details.documentQuestion.citations.map(ref => <li key={[ref.sourceId, ref.unit, ref.row, ...ref.cells].join(':')}>
                 {ref.filename} · {ref.location}{' '}
