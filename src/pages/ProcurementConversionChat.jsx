@@ -8,7 +8,7 @@ import './ProcurementConversionChat.css';
 
 const endpoint = '/procurement/conversion-chat';
 const page = '/procurement/chat-pilot/convert';
-const formats = ['pdf','doc','docx','xls','xlsx','csv','eml','txt','png','jpg','jpeg','tif','tiff'];
+const formats = ['pdf','doc','docx','xls','xlt','xlsx','xlsm','xltx','xltm','csv','eml','txt','png','jpg','jpeg','tif','tiff'];
 const errorText = error => error.response?.data?.message || error.message;
 const targets = {request:'RFQ list', quotation:'Supplier quotation'};
 const tabs = ['upload','email'];
@@ -49,7 +49,7 @@ function SourceInput({tab,setTab,file,setFile,email,setEmail,disabled,onError}) 
           <button type="button" disabled={disabled} onClick={()=>{setFile(null);onError('');}}>Remove</button></>
           : <><Upload aria-hidden="true"/><strong>Drop your document here</strong>
             <button type="button" disabled={disabled} onClick={()=>input.current.click()}>Choose file</button>
-            <small>PDF, DOC/DOCX, XLS/XLSX, CSV, EML, TXT, PNG, JPG/JPEG or TIF/TIFF · Up to 10 MB</small></>}
+            <small>PDF, DOC/DOCX, XLS/XLT/XLSX/XLSM/XLTX/XLTM, CSV, EML, TXT, PNG, JPG/JPEG or TIF/TIFF · Up to 10 MB</small></>}
       </div>
     </div>
     <div role="tabpanel" hidden={tab!=='email'} id="cv-panel-email" aria-labelledby="cv-tab-email">
