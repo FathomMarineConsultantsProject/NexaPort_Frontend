@@ -1,6 +1,6 @@
 import axios from "axios";
 import { loginPathFor } from "../utils/safeReturnPath.js";
-import { API_BASE_URL } from "./apiBaseUrl.js";
+import { API_BASE_URL, requirePilotLoopbackApi } from "./apiBaseUrl.js";
 
 const axiosClient = axios.create({
   baseURL: API_BASE_URL,
@@ -10,6 +10,7 @@ const axiosClient = axios.create({
 });
 
 axiosClient.interceptors.request.use((config) => {
+  requirePilotLoopbackApi(config);
   const token = localStorage.getItem("np_token");
 
   if (token) {

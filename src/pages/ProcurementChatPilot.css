@@ -1,0 +1,75 @@
+.pilot-rfq {
+  display: grid;
+  grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr);
+  min-height: 35rem;
+  max-width: 72rem;
+  margin: 2rem auto;
+  color: #1c2d42;
+  border: 1px solid #cbd5e1;
+  border-radius: .75rem;
+  overflow: hidden;
+}
+.pilot-rfq-sidebar {
+  padding: 1.25rem;
+  background: #f1f5f9;
+  border-inline-end: 1px solid #cbd5e1;
+}
+.pilot-rfq-sidebar nav { display: grid; gap: .3rem; margin-top: 1rem; }
+.pilot-rfq-sidebar nav a { padding: .5rem; border-radius: .35rem; overflow-wrap: anywhere; }
+.pilot-rfq-sidebar [aria-current="page"] { background: #dbeafe; font-weight: 600; }
+.pilot-rfq-chat { display: flex; flex-direction: column; min-width: 0; }
+.pilot-rfq-chat > header, .pilot-rfq-chat > p { padding: 1rem 1.5rem; }
+.pilot-rfq-history { flex: 1; min-height: 15rem; max-height: 55vh; overflow: auto; padding: 0 1.5rem 1rem; }
+.pilot-rfq-messages { display: grid; gap: .8rem; padding: 0; list-style: none; }
+.pilot-rfq-messages li {
+  width: fit-content;
+  max-width: 85%;
+  padding: .7rem .9rem;
+  border-radius: .6rem;
+  background: #f1f5f9;
+  overflow-wrap: anywhere;
+}
+.pilot-rfq-messages p { white-space: pre-wrap; margin: .25rem 0 0; }
+.pilot-rfq-messages .pilot-rfq-buyer { justify-self: end; background: #dbeafe; }
+.pilot-rfq-composer { padding: .8rem 1.5rem; border-top: 1px solid #cbd5e1; }
+.pilot-rfq-composer textarea { width: 100%; resize: vertical; }
+.pilot-rfq-actions { display: flex; flex-wrap: wrap; gap: .6rem; align-items: center; }
+.pilot-rfq-actions button[type="submit"] { margin-inline-start: auto; }
+.pilot-rfq [role="alert"] { color: #9b2226; }
+.pilot-comparison > section { margin: 1rem 0; }
+.pilot-comparison-scroll { overflow-x: auto; }
+.pilot-comparison table { width: 100%; min-width: 52rem; border-collapse: collapse; font-size: .9rem; }
+.pilot-comparison th, .pilot-comparison td { text-align: start; vertical-align: top; padding: .5rem; border-bottom: 1px solid #cbd5e1; }
+.pilot-comparison th { background: #f1f5f9; }
+.pilot-comparison td small, .pilot-comparison-label { display: block; margin-top: .3rem; }
+.pilot-comparison-label select { display: block; max-width: 11rem; }
+.pilot-comparison td ul { margin: 0; padding-inline-start: 1rem; }
+.pilot-rfq-pdf-preview { padding: 0 1.5rem 1.5rem; }
+.pilot-rfq-pdf-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-bottom: .75rem;
+}
+.pilot-rfq-pdf-toolbar h3 { margin: 0; }
+.pilot-rfq-pdf-toolbar small { overflow-wrap: anywhere; }
+.pilot-rfq-pdf-page {
+  max-height: 65vh;
+  overflow: auto;
+  padding: .5rem;
+  background: #f1f5f9;
+}
+.pilot-rfq-pdf-page canvas { display: block; width: min(100%, 52rem); height: auto; margin: auto; }
+@media (max-width: 640px) {
+  .pilot-rfq { grid-template-columns: 1fr; margin: 1rem; }
+  .pilot-rfq-sidebar { border-inline-end: 0; border-bottom: 1px solid #cbd5e1; }
+  .pilot-rfq-sidebar nav { max-height: 9rem; overflow: auto; }
+}
+.pilot-rfq-messages .pilot-rfq-request { width: 100%; max-width: 100%; box-sizing: border-box; }
+.pilot-request-table { margin-top: .5rem; }
+.pilot-request-table table { width: 100%; min-width: 36rem; border-collapse: collapse; font-size: .9rem; }
+.pilot-request-table th, .pilot-request-table td { text-align: start; vertical-align: top; padding: .4rem; border-bottom: 1px solid #cbd5e1; }
+.pilot-request-table td small { display: block; }
+.pilot-request-table input { width: 6rem; }

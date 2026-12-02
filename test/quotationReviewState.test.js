@@ -1,13 +1,63 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {activeWarnings,calculatedLineTotal,confirmCalculatedQuotation,canConfirmRow,financialIssues,lineNeedsAttention,rowValidationErrors} from '../src/services/quotationReviewState.js';
+import {activeWarnings,isAdvisorySourceWarning,calculatedLineTotal,confirmCalculatedQuotation,canConfirmRow,financialIssues,lineNeedsAttention,rowValidationErrors} from '../src/services/quotationReviewState.js';
 import {calculateQuotationExpiry} from '../src/services/quotationDateReview.js';
 import {normalizeLocalQuotation} from '../src/services/localQuotationExtraction.js';
+import {storedQuotationDraft} from '../src/services/quotationEntry.js';
+import {structuredQuotationPayload} from '../src/services/structuredQuotationPayload.js';
 
 const row=()=>({sourceOrder:1,description:'Marine valve',quantity:'2',uom:'PCS',currency:'USD',unitPrice:'10.00',statedLineTotal:'20.00',lineDiscount:null,reviewStatus:'needs_review',reviewConfirmed:false});
 test('unchanged correct row can be confirmed without an edit',()=>{
  const r=row();assert.equal(canConfirmRow(r,'USD'),true);assert.equal(lineNeedsAttention(r,'USD'),true);
  r.reviewStatus='validated';r.reviewConfirmed=true;assert.equal(lineNeedsAttention(r,'USD'),false);
+});
+
+test('only advisory source notices can be marked reviewed; required template fields clear after correction',()=>{
+ const draft={lines:[{...row(),reviewStatus:'validated',reviewConfirmed:true}],defaultCurrency:'USD',
+  supplierQuotationReference:'',rfqReference:'',warnings:[
+   {code:'SOURCE_REVIEW',message:'Supplier Quotation!F2: Quotation Reference is required.'},
+   {code:'SOURCE_REVIEW',message:'Supplier Quotation!B3: Against RFQ is required.'},
+   {code:'SOURCE_REVIEW',message:'Check supplier name against the PDF.'}]};
+ assert.deepEqual(draft.warnings.map(isAdvisorySourceWarning),[false,false,true]);
+ assert.equal(activeWarnings(draft).length,3);
+ draft.supplierQuotationReference='Q-1';draft.rfqReference='REQ-1';
+ assert.deepEqual(activeWarnings(draft).map(w=>w.message),['Check supplier name against the PDF.']);
+ assert.ok(rowValidationErrors({...row(),quantity:'',reviewConfirmed:true},'USD').length);
+});
+
+test('a bad template discount stays actionable until its own cell is corrected',()=>{
+ const warning={code:'SOURCE_REVIEW',message:'Supplier Quotation!K10: Line discount must be a nonnegative number.'};
+ const draft={lines:[{...row(),reviewStatus:'validated',reviewConfirmed:true,lineDiscount:null}],
+  defaultCurrency:'USD',warnings:[warning]};
+ assert.deepEqual(activeWarnings(draft),[warning]);
+ draft.lines[0].lineDiscount='0';
+ assert.deepEqual(activeWarnings(draft),[]);
+});
+
+test('a sourced line-total conflict clears only after the priced row reconciles',()=>{
+ const warning={code:'SOURCE_REVIEW',message:'Page 2: Item 7: line total differs from quantity, unit price and line discount.'};
+ const draft={lines:[{...row(),sourceOrder:7,supplierLineNumber:'7',statedLineTotal:'25'}],
+  defaultCurrency:'USD',warnings:[warning]};
+ assert.deepEqual(activeWarnings(draft),[warning]);
+ draft.lines[0].statedLineTotal='20';
+ assert.deepEqual(activeWarnings(draft),[]);
+});
+
+test('saved acknowledgement and source alternative survive draft reopen and payload creation',()=>{
+ const source={quote:{id:'quote',supplier_name:'Supplier'},revisions:[{id:'revision',revision_number:1,
+  resolved_warnings_json:[{code:'SOURCE_REVIEW',sourceOrder:null,reason:'Marked reviewed: source notice',resolvedByUserId:7}],
+  warnings_json:[],charges_json:[],stated_totals_json:{USD:'20.00'},extracted_details_json:{templateLines:{1:{quoteStatus:'Alternative'}}},
+  default_currency:'USD',original_filename:'quote.xlsx',extraction_method:'nexaport-workbook-v1'}],
+  lines:[{...row(),id:'line',source_order:1,is_alternative:true,review_status:'validated',review_confirmed:true}]};
+ const draft=storedQuotationDraft(source);
+ assert.equal(draft.isAlternative,undefined);
+ assert.equal(draft.lines[0].isAlternative,true);
+ assert.deepEqual(draft.resolvedWarnings,[{code:'SOURCE_REVIEW',sourceOrder:null,reason:'Marked reviewed: source notice'}]);
+ const payload=structuredQuotationPayload({...draft,reviewProtocolVersion:2,supportsExtractedDetails:true,
+  supplierQuotationReference:'Q-1',defaultCurrency:'USD',statedTotals:{USD:'20.00'}},
+  {requestKey:'local-test',supplierName:'Supplier',finalize:false});
+ assert.equal(payload.lines[0].isAlternative,true);
+ assert.equal(payload.resolvedWarnings[0].reason,'Marked reviewed: source notice');
 });
 test('unpriced source item confirms without an invented price or currency',()=>{
  const result=normalizeLocalQuotation({lines:[{lineNumber:1,description:'Marine valve',quantity:'2',unit:'PCS',unitPrice:null,lineTotal:null,sourcePage:1,sourceEvidence:'Valve 2 PCS; price on request'}],warnings:[],pageCount:1,statedTotals:{},currency:null,supplierName:'Test supplier',valid:false});

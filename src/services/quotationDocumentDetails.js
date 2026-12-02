@@ -5,6 +5,7 @@ const DETAIL_FIELDS = {
   customerReference: 'Customer reference',
   issuerContact: 'Issuer contact', buyerContact: 'Buyer contact', deliveryInstructions: 'Delivery instructions',
   requestedDelivery: 'Requested delivery', destinationPort: 'Destination port', paymentTerms: 'Payment terms',
+  incoterms:'Incoterms', taxBasis:'Tax basis',
 };
 const TOTAL_FIELDS = {
   subtotal: 'Printed subtotal', gst: 'Printed GST', tax: 'Printed tax', includedTax: 'Tax included in printed total',
@@ -20,6 +21,12 @@ export function extractedDetailsForSave(draft) {
     details[field] = Object.fromEntries(Object.entries(draft[field] || {})
       .filter(([key, value]) => key in TOTAL_FIELDS && typeof value === 'string' && value.length <= limit));
   }
+  const templateLines = (draft.lines || []).filter(row => row.stableLineId || row.quoteStatus || row.packBasis || row.alternativeNotes || row.supplierNotes || row.buyerNotes);
+  if (templateLines.length) details.templateLines = Object.fromEntries(templateLines.map(row => [
+    row.sourceOrder,{stableLineId:row.stableLineId,quoteStatus:row.quoteStatus,
+      packBasis:row.packBasis,alternativeNotes:row.alternativeNotes,
+      supplierNotes:row.supplierNotes,buyerNotes:row.buyerNotes},
+  ]));
   return details;
 }
 
