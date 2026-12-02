@@ -23,7 +23,7 @@ export function structuredQuotationPayload(draft,{requestKey,supplierName,direct
   charges:draft.charges||[],
   commercialTerms:draft.commercialTerms||null,
   ...(reviewProtocol?{dateReview:draft.dateReview||null,resolvedWarnings:(draft.resolvedWarnings||[])
-    .map(({code,sourceOrder,reason})=>({code,sourceOrder,reason}))}:{}),
+    .map(({code,sourceOrder,message,action,reason})=>({code,sourceOrder,...(message?{message}:{}),...(action?{action}:{}),...(reason?{reason}:{})}))}:{}),
   ...(draft.supportsExtractedDetails?{extractedDetails:extractedDetailsForSave(draft)}:{}),
   layoutFingerprint:draft.layoutFingerprint||null,
   layoutMapping:draft.layoutMapping||null,
