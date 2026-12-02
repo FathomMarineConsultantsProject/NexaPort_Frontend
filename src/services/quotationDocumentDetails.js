@@ -21,10 +21,11 @@ export function extractedDetailsForSave(draft) {
     details[field] = Object.fromEntries(Object.entries(draft[field] || {})
       .filter(([key, value]) => key in TOTAL_FIELDS && typeof value === 'string' && value.length <= limit));
   }
-  const templateLines = (draft.lines || []).filter(row => row.stableLineId || row.quoteStatus || row.packBasis || row.alternativeNotes);
+  const templateLines = (draft.lines || []).filter(row => row.stableLineId || row.quoteStatus || row.packBasis || row.alternativeNotes || row.supplierNotes || row.buyerNotes);
   if (templateLines.length) details.templateLines = Object.fromEntries(templateLines.map(row => [
     row.sourceOrder,{stableLineId:row.stableLineId,quoteStatus:row.quoteStatus,
-      packBasis:row.packBasis,alternativeNotes:row.alternativeNotes},
+      packBasis:row.packBasis,alternativeNotes:row.alternativeNotes,
+      supplierNotes:row.supplierNotes,buyerNotes:row.buyerNotes},
   ]));
   return details;
 }
