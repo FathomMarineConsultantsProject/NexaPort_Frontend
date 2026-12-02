@@ -49,7 +49,7 @@ function ItemList({draft}) {
   </section>;
 }
 
-export default function ConversionResult({record,targetName,busy,options,requisition,setRequisition,onHandoff,onDownload,
+export default function ConversionResult({record,targetName,busy,options,requisition,setRequisition,onHandoff,onDownload,onChooseNextFile,
   correcting,onCorrection,children}) {
   const {draft} = record;
   const quote = draft.target === 'quotation';
@@ -72,6 +72,7 @@ export default function ConversionResult({record,targetName,busy,options,requisi
           onClick={onHandoff}><ExternalLink/>{busy==='handoff' ? 'Opening manual procurement…' : 'Use in manual procurement'}</button>
         <button className={draft.forSupplier ? 'cv-primary' : ''} disabled={Boolean(busy)} onClick={()=>onDownload('workbook')}><Download/>
           {busy==='workbook' ? 'Downloading…' : 'Download XLSX'}</button>
+        <button type="button" disabled={Boolean(busy)} onClick={onChooseNextFile}>Choose next file</button>
       </div>
       {quote && options!==null && (options.length ? <label>Destination requisition
         <select value={requisition} disabled={Boolean(busy)} onChange={e=>setRequisition(e.target.value)}>

@@ -63,9 +63,13 @@ function ProcessingDetails({record,download,busy}) {
   return <details className="cv-card cv-processing"><summary>Processing details</summary>
     <ol>{record.turns.map(turn=><li key={turn.id}>
       <strong>{turn.instruction}</strong><p>{turn.reply}</p>
-      <small>{turn.provider?.state==='completed' ? 'Groq completed · local workbook reader' : turn.provider?.state==='local' ? 'Local workbook reader · no model call' :
-        turn.provider?.attempted ? 'Groq request failed · '+(turn.provider.reason || 'provider unavailable') :
-        turn.provider?.state==='unavailable' ? 'Groq unavailable · '+(turn.provider.reason || 'not configured') : 'Processing method unavailable'}</small>
+      <small>{turn.provider?.routes?.length ? turn.provider.routes.join(' → ') :
+        turn.provider?.state==='local' ? 'Local' : turn.provider?.state==='skipped' ? 'No provider call' :
+        turn.provider?.attempted || turn.provider?.state==='completed' ? 'Groq · route not recorded' : 'No provider call'}
+        {turn.provider?.reason ? ' · '+turn.provider.reason : ''}
+        {turn.workbookProduced===true ? ' · Workbook produced' : turn.workbookProduced===false ? ' · No workbook produced' : ''}
+        {turn.manualImporterRecognized===true ? ' · Recognized by manual importer' :
+          turn.workbookProduced===true && turn.manualImporterRecognized===false ? ' · Manual importer did not recognize workbook' : ''}</small>
     </li>)}</ol>
     {record.filename && <button disabled={Boolean(busy)} onClick={()=>download('source')}>{busy==='source' ? 'Downloading…' : 'Download original'}</button>}
   </details>;
@@ -73,6 +77,7 @@ function ProcessingDetails({record,download,busy}) {
 
 function Conversion({id,onActivity}) {
   const navigate = useNavigate();
+  const nextFileInput = useRef(null);
   const location = useLocation();
   const incoming = location.state;
   const [record,setRecord] = useState(null);
@@ -90,6 +95,7 @@ function Conversion({id,onActivity}) {
   const activeId = useRef(id);
   const mounted = useRef(false);
   const sending = useRef(false);
+  const [now,setNow] = useState(Date.now());
   const path = endpoint+'/'+id;
   useEffect(()=>{
     mounted.current=true;
@@ -101,6 +107,16 @@ function Conversion({id,onActivity}) {
     return ()=>{mounted.current=false;controller.abort();};
   },[id,path]);
   const last = record?.turns.at(-1);
+  useEffect(()=>{if(!last?.provider?.retryAt)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[last?.provider?.retryAt]);
+  const retryAt=last?.provider?.retryAt && Date.parse(last.provider.retryAt);
+  const retryCooling=Number.isFinite(retryAt) && retryAt>now;
+  const chooseNextFile=()=>nextFileInput.current?.click();
+  const onNextFile=event=>{
+    const next=event.target.files?.[0];event.target.value='';
+    if(!next)return;
+    if(!formats.includes(next.name.split('.').pop().toLowerCase())){setError(next.name+' · Choose a supported document format.');return;}
+    navigate(page,{state:{sourceFile:next,target:record?.draft?.target || target}});
+  };
   async function send(local=false) {
     if (sending.current) return;
     sending.current=true;
@@ -163,14 +179,18 @@ function Conversion({id,onActivity}) {
   const persisted=Boolean(record?.filename);
   const canConvert=persisted || (tab==='upload' ? Boolean(file) : Boolean(email.trim()));
   return <section className="cv-main" aria-label="Document conversion">
+    <input ref={nextFileInput} type="file" hidden accept={formats.map(f=>'.'+f).join(',')} onChange={onNextFile}/>
     {!record?.draft && <h1>Convert a document</h1>}
     {error && <p role="alert" className="cv-error">{error}</p>}
     {last && last.status!=='converted' && <div className="cv-warnings" role="status"><p>{last.reply}</p>
-      {last.provider?.state==='unavailable' && <button disabled={locked} onClick={()=>send(true)}>Convert locally</button>}
+      {last.provider?.state==='unavailable' && <div className="cv-recovery-actions"><button disabled={locked} onClick={()=>send(true)}>Convert locally</button>
+        <button disabled={locked||retryCooling} onClick={()=>send(false)}>Retry with Groq</button>
+        <button disabled={locked} onClick={chooseNextFile}>Choose next file</button>
+        {retryCooling && <small>Next Groq retry: {new Date(retryAt).toLocaleString()}</small>}</div>}
     </div>}
     {id && !record ? !error && <p role="status">Loading conversion…</p> :
       record?.draft ? <ConversionResult record={record} targetName={targets[record.draft.target]} busy={busy} options={options} requisition={requisition}
-        setRequisition={setRequisition} onHandoff={handoff} onDownload={download} correcting={correcting} onCorrection={()=>setCorrecting(!correcting)}>
+        setRequisition={setRequisition} onHandoff={handoff} onDownload={download} onChooseNextFile={chooseNextFile} correcting={correcting} onCorrection={()=>setCorrecting(!correcting)}>
         <form className="cv-stack" onSubmit={e=>{e.preventDefault();void send();}}>
           <label>Correction or question<textarea autoFocus rows={3} maxLength={4000} value={instruction} disabled={locked}
             onChange={e=>setInstruction(e.target.value)}/></label>

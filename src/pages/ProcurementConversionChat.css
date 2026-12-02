@@ -72,6 +72,8 @@
 .cv-drop > svg { width: 28px; height: 28px; color: var(--cv-accent); }
 .cv-drop.cv-dragging { border-color: var(--cv-accent); outline: 2px solid var(--cv-accent); }
 .cv-target, .cv-actions { display: flex; align-items: end; flex-wrap: wrap; gap: 16px; }
+.cv-recovery-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.cv-recovery-actions small { flex-basis: 100%; }
 .cv-target label { min-width: min(240px,100%); }
 .cv-heading { display: grid; gap: 8px; }
 .cv-heading span { font-weight: 600; }
