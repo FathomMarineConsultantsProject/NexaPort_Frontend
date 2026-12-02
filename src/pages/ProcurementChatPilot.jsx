@@ -5,6 +5,7 @@ import api from '../api/axiosClient.js';
 import PilotQuoteComparison from './PilotQuoteComparison.jsx';
 import PilotRfqPdfPreview from './PilotRfqPdfPreview.jsx';
 import './ProcurementChatPilot.css';
+import {procurementChatPilotEnabled} from '../config/procurementChatPilot';
 
 const endpoint = '/procurement/chat-pilot';
 const page = '/procurement/chat-pilot';
@@ -473,7 +474,7 @@ export default function ProcurementChatPilot() {
       <Link to="/procurement/requisitions">← Procurement</Link>
       <h1>Requisitions</h1>
       <button type="button" className="pilot-new" onClick={create} disabled={creating}>+ New requisition</button>
-      <Link className="pilot-convert" to={page + '/convert'}>Convert a document</Link>
+      {procurementChatPilotEnabled && <Link className="pilot-convert" to={page + '/convert'}>Convert a document</Link>}
       {error && <p role="alert">{error}</p>}
       <nav aria-label="Requisitions">
         {cases.map(item => <Link key={item.id} to={page + '/' + item.id} onClick={()=>setHistoryOpen(false)}
