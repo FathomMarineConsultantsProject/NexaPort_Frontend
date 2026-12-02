@@ -1,0 +1,90 @@
+import {Download, ExternalLink, Pencil} from 'lucide-react';
+
+
+const labels = {
+  clientReference:'Requisition reference', vesselName:'Vessel', imoNumber:'IMO number', deliveryPort:'Delivery port',
+  requiredDeliveryDate:'Required delivery date', deliveryInstructions:'Delivery instructions', supplierName:'Supplier',
+  quotationReference:'Quotation reference', rfqReference:'RFQ reference', quotationDate:'Quotation date', expiryDate:'Valid until',
+  currency:'Currency', incoterms:'Incoterms', paymentTerms:'Payment terms', taxBasis:'Tax basis',
+};
+const present = value => value != null && value !== '';
+const display = value => present(value) ? value : 'Blank';
+
+function ItemList({draft}) {
+  const quote = draft.target === 'quotation';
+  return <section className="cv-card cv-items">
+    <h2>{quote ? 'Quotation items' : 'Requested items'}</h2>
+    <div className="cv-scroll" role="region" aria-label="Item table" tabIndex={0}>
+      <table className={quote ? 'cv-quote' : ''}>
+        <thead><tr><th>Item</th><th className="cv-product">Product</th><th className="cv-number">Quantity</th><th>Unit</th>
+          {quote && <><th>Quote status</th><th className="cv-number">Unit price</th><th>Currency</th><th className="cv-number">Line total</th></>}
+        </tr></thead>
+        <tbody>{draft.lines.map((row,index)=><tr key={row.stableLineId || index}>
+          <td>{display(row.item)}</td>
+          <td><strong>{row.description || 'Missing description'}</strong>
+            {[row.impaCode && 'IMPA '+row.impaCode,row.makerReference && 'Maker ref. '+row.makerReference,
+              row.details,row.acceptableAlternative && 'Acceptable alternative: '+row.acceptableAlternative,row.notes].filter(Boolean)
+              .map((value,i)=><small key={i}>{value}</small>)}
+            <details><summary>View source</summary><div className="cv-evidence">
+              <p>{row.location || (row.sourcePage ? 'Page '+row.sourcePage : 'Source location unavailable')}</p>
+              {row.sourceEvidence && <p>{row.sourceEvidence}</p>}
+              {row.stableLineId && <small>Line reference · {row.stableLineId}</small>}
+              {row.buyerChanges && <p>{row.buyerChanges}</p>}
+            </div></details>
+          </td>
+          <td className="cv-number">{display(row.quantity)}</td><td>{display(row.uom)}{row.packBasis && <small>{row.packBasis}</small>}</td>
+          {quote && <><td>{row.quoteStatus || (draft.forSupplier ? 'Supplier to complete' : 'Status blank')}{row.leadTime && <small>{row.leadTime}</small>}</td>
+            <td className="cv-number">{display(row.unitPrice)}{present(row.lineDiscount) && <small>Discount {row.lineDiscount}</small>}</td>
+            <td>{display(row.currency || draft.fields.currency)}</td><td className="cv-number">{display(row.lineTotal)}</td></>}
+        </tr>)}</tbody>
+      </table>
+    </div>
+    {quote && <section className="cv-totals"><h2>Charges and totals</h2><dl className="cv-facts">
+      {present(draft.printedTotals?.subtotal) && <div><dt>Printed subtotal</dt><dd>{draft.fields.currency} {draft.printedTotals.subtotal}</dd></div>}
+      {draft.charges.map((charge,index)=><div key={index}><dt>{charge.label || charge.kind}</dt>
+        <dd>{charge.currency || draft.fields.currency} {display(charge.amount)}</dd></div>)}
+      {!draft.charges.length && <div><dt>Order charges</dt><dd>None supplied</dd></div>}
+      <div><dt>Printed grand total</dt><dd>{present(draft.printedTotals?.total) ? [draft.fields.currency,draft.printedTotals.total].filter(present).join(' ') : 'Blank'}</dd></div>
+    </dl></section>}
+  </section>;
+}
+
+export default function ConversionResult({record,targetName,busy,options,requisition,setRequisition,onHandoff,onDownload,
+  correcting,onCorrection,children}) {
+  const {draft} = record;
+  const quote = draft.target === 'quotation';
+  const count = draft.lines.length;
+  const facts = {...draft.requestDetails,...draft.fields};
+  const last = record.turns.at(-1);
+  return <>
+    <section className="cv-card cv-stack" aria-label="Conversion result">
+      <div className="cv-heading"><span>{targetName}</span><h1>{record.sourceTitle || record.filename}</h1>
+        <p>{count} {quote ? (draft.forSupplier ? 'unpriced' : 'quotation') : 'requested'} {count===1 ? 'item' : 'items'}</p></div>
+      {record.sourceTitle && record.filename !== record.sourceTitle && record.filename !== 'Pasted email' && <small>{record.filename}</small>}
+      {draft.validation?.recognized ? <p className="cv-recognition">Recognized by manual procurement · {draft.validation.manualRows} rows read</p>
+        : <p>Workbook recognition has not been checked for this revision.</p>}
+      {draft.forSupplier && <p>Download this form for the supplier to complete before comparing prices.</p>}
+      {!draft.forSupplier && draft.validation?.recognized && !draft.validation.importReady && <p>Correct the outstanding fields before opening a manual draft.</p>}
+      {draft.warnings?.length > 0 && <details className="cv-warnings"><summary>Needs review ({draft.warnings.length})</summary>
+        <ul>{draft.warnings.map((warning,i)=><li key={i}>{warning.message} {warning.location && <small>{warning.location}</small>}</li>)}</ul></details>}
+      <div className="cv-actions">
+        <button className={draft.forSupplier ? '' : 'cv-primary'} disabled={Boolean(busy) || !draft.validation?.importReady || (options!==null && !requisition)}
+          onClick={onHandoff}><ExternalLink/>{busy==='handoff' ? 'Opening manual procurement…' : 'Use in manual procurement'}</button>
+        <button className={draft.forSupplier ? 'cv-primary' : ''} disabled={Boolean(busy)} onClick={()=>onDownload('workbook')}><Download/>
+          {busy==='workbook' ? 'Downloading…' : 'Download XLSX'}</button>
+      </div>
+      {quote && options!==null && (options.length ? <label>Destination requisition
+        <select value={requisition} disabled={Boolean(busy)} onChange={e=>setRequisition(e.target.value)}>
+          <option value="">Choose a requisition</option>{options.map(opt=><option key={opt.id} value={opt.id}>{opt.label}</option>)}
+        </select></label> : <p>Save request items in a manual requisition before adding its quotation.</p>)}
+      <div><button className="cv-text" disabled={Boolean(busy)} onClick={onCorrection} aria-expanded={correcting}><Pencil/>
+        {correcting ? 'Close correction' : 'Make a correction'}</button></div>
+      {correcting && children}
+      {record.turns.length>1 && last?.status==='converted' && <p role="status">{last.reply}</p>}
+    </section>
+    {Object.keys(labels).some(key=>present(facts[key])) && <section className="cv-card"><h2>Document details</h2><dl className="cv-facts">
+      {Object.entries(labels).filter(([key])=>present(facts[key])).map(([key,label])=><div key={key}><dt>{label}</dt><dd>{facts[key]}</dd></div>)}
+    </dl>{draft.fieldCorrections?.map((edit,i)=><p key={i}>{labels[edit.field] || 'Field'} · {display(edit.original)} → {display(edit.value)} (buyer correction)</p>)}</section>}
+    <ItemList draft={draft}/>
+  </>;
+}

@@ -1,185 +1,191 @@
 import {useEffect,useRef,useState} from 'react';
-import {Link,useNavigate,useParams} from 'react-router-dom';
+import {Link,useLocation,useNavigate,useParams} from 'react-router-dom';
+import {ArrowLeft,ArrowRight,FileText,FolderOpen,History,Mail,Plus,Upload} from 'lucide-react';
 import api from '../api/axiosClient.js';
 import {postConversionTurn} from '../api/procurementConversionUpload.js';
-import './ProcurementChatPilot.css';
+import ConversionResult from './ConversionResult.jsx';
+import './ProcurementConversionChat.css';
 
 const endpoint = '/procurement/conversion-chat';
 const page = '/procurement/chat-pilot/convert';
+const formats = ['pdf','doc','docx','xls','xlsx','csv','eml','txt','png','jpg','jpeg','tif','tiff'];
 const errorText = error => error.response?.data?.message || error.message;
-const targets = {request:'RFQ list',quotation:'Supplier quotation'};
+const targets = {request:'RFQ list', quotation:'Supplier quotation'};
+const tabs = ['upload','email'];
 
-function DraftPreview({draft}) {
-  return <section aria-label="Conversion preview">
-    <h3>{draft.forSupplier ? 'Supplier quotation form' : targets[draft.target]} · {draft.lines.length} lines</h3>
-    {draft.validation?.recognized && <p>Template recognized by the manual importer · {draft.validation.manualRows} rows read.
-      {draft.validation.importReady ? ' Ready to open as a manual draft.' : ' Review the outstanding fields before importing.'}</p>}
-    <p>{draft.forSupplier ? 'Send this unpriced form to the supplier to complete.' :
-      'Check the extracted data against the original source before finalizing.'}</p>
-    <dl>{Object.entries(draft.fields).filter(([,value])=>value).map(([field,value])=><div key={field}>
-      <dt>{field.replace(/([A-Z])/g,' $1')}</dt><dd>{value}</dd>
-    </div>)}</dl>
-    {draft.fieldCorrections?.length > 0 && <ul aria-label="Buyer corrections">{draft.fieldCorrections.map((edit,index)=>
-      <li key={index}>{edit.field}: {edit.original || 'blank'} → {edit.value || 'blank'} (buyer correction)</li>)}</ul>}
-    {draft.warnings.length > 0 && <details open><summary>Fields and source sections to review ({draft.warnings.length})</summary>
-      <ul>{draft.warnings.map(({location,message},index)=><li key={index}>{location && location+' · '}{message}</li>)}</ul>
-    </details>}
-    <details open><summary>Items and source evidence</summary>
-      <div className="pilot-comparison-scroll"><table>
-        <thead><tr><th>Item</th><th>Product</th><th>Quantity / unit</th>{draft.target==='quotation' && <th>Offer</th>}<th>Source</th></tr></thead>
-        <tbody>{draft.lines.map((row,index)=><tr key={row.stableLineId+':'+index}>
-          <td>{row.item || '—'}<br/><small>{row.stableLineId}</small></td>
-          <td>{row.description}<div>{[row.impaCode && 'IMPA '+row.impaCode,row.makerReference].filter(Boolean).join(' · ')}</div></td>
-          <td>{row.quantity ?? '—'} {row.uom}</td>
-          {draft.target==='quotation' && <td>{row.quoteStatus || (draft.forSupplier ? 'Supplier to complete' : 'Status blank')}<br/>{row.unitPrice == null ? 'Price blank' : (row.currency || draft.fields.currency || '')+' '+row.unitPrice}
-            {row.packBasis && <div>{row.packBasis}</div>}{row.lineDiscount != null && <div>Discount {row.lineDiscount}</div>}
-            {row.lineTotal != null && <div>Printed line total {row.lineTotal}</div>}</td>}
-          <td>{row.location}{row.sourceEvidence && <details><summary>Original evidence</summary>{row.sourceEvidence}</details>}
-            {row.buyerChanges && <div style={{whiteSpace:'pre-line'}}>{row.buyerChanges}</div>}</td>
-        </tr>)}</tbody>
-      </table></div>
-    </details>
-    {draft.target==='quotation' && <details><summary>Order charges and printed totals</summary>
-      {draft.forSupplier && <p>Freight and totals are blank for the supplier to fill in.</p>}
-      <ul>{draft.charges.map((charge,index)=><li key={index}>{charge.label || charge.kind} · {charge.currency} {charge.amount ?? 'Blank'} {charge.location}</li>)}
-        {Object.entries(draft.printedTotals).map(([label,amount])=><li key={label}>Printed {label==='total' ? 'grand total' : label} · {draft.fields.currency} {amount ?? 'Blank'}</li>)}</ul>
-    </details>}
-  </section>;
+function SourceInput({tab,setTab,file,setFile,email,setEmail,disabled,onError}) {
+  const input = useRef(null);
+  const [dragging,setDragging] = useState(false);
+  function choose(files) {
+    if (!files.length || disabled) return;
+    if (files.length!==1) return onError('Choose one document per conversion.');
+    const next = files[0];
+    if (!formats.includes(next.name.split('.').pop().toLowerCase())) return onError(next.name+' · Choose one of the supported formats listed below.');
+    setFile(next);
+    onError('');
+  }
+  function tabKey(event) {
+    const key = event.key;
+    if (!['ArrowRight','ArrowLeft','Home','End'].includes(key)) return;
+    event.preventDefault();
+    const next = key==='Home' ? 0 : key==='End' ? 1 : 1-tabs.indexOf(tab);
+    setTab(tabs[next]);
+    event.currentTarget.parentElement.querySelectorAll('[role=tab]')[next].focus();
+  }
+  return <>
+    <div className="cv-tabs" role="tablist" aria-label="Document source">{tabs.map((key,i)=>
+      <button type="button" key={key} role="tab" id={'cv-tab-'+key} aria-controls={'cv-panel-'+key} aria-selected={tab===key}
+        disabled={disabled} tabIndex={tab===key ? 0 : -1} onClick={()=>{setTab(key);onError('');}} onKeyDown={tabKey}>
+        {i===0 ? <Upload/> : <Mail/>}{i===0 ? 'Upload file' : 'Paste email'}
+      </button>)}</div>
+    <div role="tabpanel" hidden={tab!=='upload'} id="cv-panel-upload" aria-labelledby="cv-tab-upload">
+      <input ref={input} type="file" hidden accept={formats.map(f=>'.'+f).join(',')} disabled={disabled}
+        onChange={e=>{choose(e.target.files);e.target.value='';}}/>
+      <div className={'cv-drop'+(dragging ? ' cv-dragging' : '')}
+        onDragOver={e=>{e.preventDefault();if(!disabled)setDragging(true);}}
+        onDragLeave={e=>{if(!e.currentTarget.contains(e.relatedTarget))setDragging(false);}}
+        onDrop={e=>{e.preventDefault();setDragging(false);choose(e.dataTransfer.files);}}>
+        {file ? <><FileText aria-hidden="true"/><strong>{file.name}</strong>
+          <button type="button" disabled={disabled} onClick={()=>{setFile(null);onError('');}}>Remove</button></>
+          : <><Upload aria-hidden="true"/><strong>Drop your document here</strong>
+            <button type="button" disabled={disabled} onClick={()=>input.current.click()}>Choose file</button>
+            <small>PDF, DOC/DOCX, XLS/XLSX, CSV, EML, TXT, PNG, JPG/JPEG or TIF/TIFF · Up to 10 MB</small></>}
+      </div>
+    </div>
+    <div role="tabpanel" hidden={tab!=='email'} id="cv-panel-email" aria-labelledby="cv-tab-email">
+      <label>Email body<textarea rows={9} maxLength={32000} value={email} disabled={disabled}
+        onChange={e=>setEmail(e.target.value)}/></label>
+    </div>
+  </>;
+}
+
+function ProcessingDetails({record,download,busy}) {
+  return <details className="cv-card cv-processing"><summary>Processing details</summary>
+    <ol>{record.turns.map(turn=><li key={turn.id}>
+      <strong>{turn.instruction}</strong><p>{turn.reply}</p>
+      <small>{turn.provider?.state==='completed' ? 'Groq completed · local workbook reader' : turn.provider?.state==='local' ? 'Local workbook reader · no model call' :
+        turn.provider?.attempted ? 'Groq request failed · '+(turn.provider.reason || 'provider unavailable') :
+        turn.provider?.state==='unavailable' ? 'Groq unavailable · '+(turn.provider.reason || 'not configured') : 'Processing method unavailable'}</small>
+    </li>)}</ol>
+    {record.filename && <button disabled={Boolean(busy)} onClick={()=>download('source')}>{busy==='source' ? 'Downloading…' : 'Download original'}</button>}
+  </details>;
 }
 
 function Conversion({id,onActivity}) {
   const navigate = useNavigate();
-  const input = useRef(null);
+  const location = useLocation();
+  const incoming = location.state;
   const [record,setRecord] = useState(null);
-  const [file,setFile] = useState(null);
-  const [target,setTarget] = useState('');
+  const [file,setFile] = useState(incoming?.sourceFile || null);
+  const [tab,setTab] = useState(incoming?.sourceEmail ? 'email' : 'upload');
+  const [target,setTarget] = useState(incoming?.target === 'quotation' ? 'quotation' : 'request');
   const [instruction,setInstruction] = useState('');
-  const [email,setEmail] = useState('');
+  const [correcting,setCorrecting] = useState(false);
+  const [email,setEmail] = useState(incoming?.sourceEmail || '');
   const [error,setError] = useState('');
-  const [busy,setBusy] = useState(false);
+  const [busy,setBusy] = useState('');
   const [options,setOptions] = useState(null);
   const [requisition,setRequisition] = useState('');
   const lastSubmission = useRef(null);
+  const activeId = useRef(id);
+  const mounted = useRef(false);
+  const sending = useRef(false);
   const path = endpoint+'/'+id;
-
   useEffect(()=>{
+    mounted.current=true;
     const controller = new AbortController();
-    api.get(path,{signal:controller.signal}).then(response=>{
-      setRecord(response.data.data);
-      setTarget(response.data.data.target || '');
-    })
-      .catch(error=>{if(!controller.signal.aborted)setError(errorText(error))});
-    return ()=>controller.abort();
-  },[path]);
+    if(id) api.get(path,{signal:controller.signal}).then(({data})=>{
+      setRecord(data.data);
+      setTarget(data.data.target || 'request');
+    }).catch(error=>{if(!controller.signal.aborted)setError(errorText(error));});
+    return ()=>{mounted.current=false;controller.abort();};
+  },[id,path]);
   const last = record?.turns.at(-1);
   async function send(local=false) {
-    const body = local && !instruction.trim() ? last?.instruction || '' : instruction.trim();
-    const previous = lastSubmission.current;
-    const requestId = previous && previous.body===body && previous.file===file && previous.email===email && previous.local===local && previous.target===target ?
-      previous.requestId : crypto.randomUUID();
-    lastSubmission.current = {body,file,email,local,target,requestId};
-    setBusy(true);
+    if (sending.current) return;
+    sending.current=true;
+    setBusy('convert');
     setError('');
+    const body = record?.draft ? instruction.trim() || (local ? last?.instruction : '') : '';
+    const sourceFile = !record?.filename && tab==='upload' ? file : null;
+    const sourceEmail = !record?.filename && tab==='email' ? email : '';
+    const prior = lastSubmission.current;
+    const requestId = prior && prior.body===body && prior.file===sourceFile && prior.email===sourceEmail && prior.local===local && prior.target===target ?
+      prior.requestId : crypto.randomUUID();
+    lastSubmission.current = {body,file:sourceFile,email:sourceEmail,local,target,requestId};
     try {
-      const response = await postConversionTurn(api,path,{requestId,instruction:body,target,local,file,email:email.trim()});
-      const updated = response.data.data;
-      setRecord(updated);
-      setTarget(updated.target || target);
-      lastSubmission.current = null;
-      if (updated.turns.at(-1)?.status === 'converted') setInstruction('');
-      if (updated.filename) {
-        setEmail('');setFile(null);
-        if (input.current) input.current.value='';
-      }
+      // The landing form creates its history entry only when the buyer converts.
+      if (!activeId.current) activeId.current=(await api.post(endpoint,{})).data.data.id;
+      const {data:{data:updated}} = await postConversionTurn(api,endpoint+'/'+activeId.current,
+        {requestId,instruction:body,target,local,file:sourceFile,email:sourceEmail});
       onActivity();
-    } catch (error) {
-      const source = file?.name || (email.trim() ? 'Pasted email' : record?.filename);
-      setError([source,errorText(error)].filter(Boolean).join(' · '));
-    }
-    finally {setBusy(false);}
+      if (!mounted.current) return;
+      setRecord(updated);
+      lastSubmission.current=null;
+      if (updated.turns.at(-1)?.status==='converted') {
+        setInstruction('');setCorrecting(false);setOptions(null);setRequisition('');
+      }
+      if (updated.filename) {setFile(null);setEmail('');}
+      if (!id) navigate(page+'/'+updated.id,{replace:true});
+    } catch (cause) {setError([sourceFile?.name || (sourceEmail ? 'Pasted email' : record?.filename),errorText(cause)].filter(Boolean).join(' · '));}
+    finally {sending.current=false;setBusy('');}
   }
 
   async function download(resource) {
-    setError('');
+    setBusy(resource);setError('');
     try {
-      const response = await api.get(path+'/download/'+resource,{responseType:'blob'});
-      const url = URL.createObjectURL(response.data);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = resource==='source' ? (record.filename==='Pasted email' ? 'Pasted email.txt' : record.filename) :
+      const response=await api.get(path+'/download/'+resource,{responseType:'blob'});
+      const url=URL.createObjectURL(response.data);
+      const link=document.createElement('a');
+      link.href=url;
+      link.download=resource==='source' ? (record.filename==='Pasted email' ? 'Pasted email.txt' : record.filename) :
         record.draft.target==='request' ? 'NexaPort_RFQ_Request.xlsx' : 'NexaPort_Supplier_Quotation.xlsx';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
-    } catch (error) {setError(errorText(error));}
+    } catch (cause) {setError(errorText(cause));}
+    finally {setBusy('');}
   }
-
   async function handoff() {
-    setError('');
-    setBusy(true);
+    setBusy('handoff');setError('');
     try {
       if (record.draft.target==='quotation' && options===null) {
-        const response = await api.get(path+'/destinations');
-        setOptions(response.data.data);
+        setOptions((await api.get(path+'/destinations')).data.data);
         return;
       }
-      const {data:{data:destination}} = await api.post(path+'/handoff',{revisionId:record.revisionId,requisitionId:requisition || undefined});
-      navigate('/procurement/requisitions/'+destination.requisitionId+
+      const {data:{data:destination}}=await api.post(path+'/handoff',{revisionId:record.revisionId,requisitionId:requisition || undefined});
+      if (mounted.current) navigate('/procurement/requisitions/'+destination.requisitionId+
         (destination.quoteId ? '?draftQuote='+destination.quoteId+'#received-quotations' : ''));
-    } catch (error) {setError(errorText(error));}
-    finally {setBusy(false);}
+    } catch (cause) {setError(errorText(cause));}
+    finally {setBusy('');}
   }
 
-  return <section className="pilot-rfq-chat" aria-label="Document conversion">
-    <header><h2>Convert a document</h2></header>
-    <div className="pilot-rfq-history">
-      {error && <p role="alert">{error}</p>}
-      {record?.filename && <p>Source: {record.filename} <button type="button" onClick={()=>download('source')}>Download original</button></p>}
-      <ol className="pilot-rfq-messages">{record?.turns.map(turn=><li key={turn.id}>
-        <strong>Buyer</strong><p>{turn.instruction}</p><strong>Conversion assistant</strong><p>{turn.reply}</p>
-        <small>Provider: {turn.provider.state==='completed' ? 'Groq completed' : turn.provider.state==='local' ?
-          'Local reader selected' : turn.provider.attempted ? 'Groq request failed' : 'Groq unavailable'}</small>
-        {turn.status && <div>Conversion: {turn.status==='converted' ? 'Workbook prepared' :
-          turn.status==='needs_target' ? 'Choose a target' : 'Workbook could not be prepared for this turn'}</div>}
-      </li>)}</ol>
-      {record?.draft && <>
-        <DraftPreview draft={record.draft}/>
-        <div className="pilot-rfq-actions">
-          <button type="button" disabled={busy} onClick={()=>download('workbook')}>Download XLSX</button>
-          {record.draft.target==='quotation' && options!==null && <label>Manual requisition
-            <select value={requisition} onChange={event=>setRequisition(event.target.value)}>
-              <option value="">Choose a requisition</option>
-              {options.map(option=><option key={option.id} value={option.id}>{option.label}</option>)}
-            </select>
-          </label>}
-          {!record.draft.forSupplier && <button type="button" disabled={busy || !record.draft.validation?.importReady ||
-            record.draft.target==='quotation' && options!==null && !requisition} onClick={handoff}>Use in manual procurement</button>}
+  const locked=Boolean(busy);
+  const persisted=Boolean(record?.filename);
+  const canConvert=persisted || (tab==='upload' ? Boolean(file) : Boolean(email.trim()));
+  return <section className="cv-main" aria-label="Document conversion">
+    {!record?.draft && <h1>Convert a document</h1>}
+    {error && <p role="alert" className="cv-error">{error}</p>}
+    {last && last.status!=='converted' && <div className="cv-warnings" role="status"><p>{last.reply}</p>
+      {last.provider?.state==='unavailable' && <button disabled={locked} onClick={()=>send(true)}>Convert locally</button>}
+    </div>}
+    {id && !record ? !error && <p role="status">Loading conversion…</p> :
+      record?.draft ? <ConversionResult record={record} targetName={targets[record.draft.target]} busy={busy} options={options} requisition={requisition}
+        setRequisition={setRequisition} onHandoff={handoff} onDownload={download} correcting={correcting} onCorrection={()=>setCorrecting(!correcting)}>
+        <form className="cv-stack" onSubmit={e=>{e.preventDefault();void send();}}>
+          <label>Correction or question<textarea autoFocus rows={3} maxLength={4000} value={instruction} disabled={locked}
+            onChange={e=>setInstruction(e.target.value)}/></label>
+          <div><button className="cv-primary" disabled={!instruction.trim() || locked}>{busy==='convert' ? 'Applying correction…' : 'Send correction'}</button></div>
+        </form>
+      </ConversionResult> :
+      <form className="cv-card cv-stack" aria-busy={busy==='convert'} onSubmit={e=>{e.preventDefault();void send();}}>
+        {persisted ? <div className="cv-heading"><span>Saved source</span><h2>{record.sourceTitle || record.filename}</h2></div> :
+          <SourceInput tab={tab} setTab={setTab} file={file} setFile={setFile} email={email} setEmail={setEmail} disabled={locked} onError={setError}/>}
+        <div className="cv-target"><label>Convert to<select value={target} disabled={locked} onChange={e=>setTarget(e.target.value)}>
+          {Object.entries(targets).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
+          <button className="cv-primary" type="submit" disabled={locked || !canConvert}>{busy==='convert' ? 'Preparing workbook…' : 'Convert'}<ArrowRight/></button>
         </div>
-        {record.draft.target==='quotation' && options?.length===0 && <p>Save the request items in a manual requisition before adding its quotation.</p>}
-      </>}
-    </div>
-    <form className="pilot-rfq-composer" onSubmit={event=>{event.preventDefault();void send();}}
-      onDragOver={event=>event.preventDefault()} onDrop={event=>{event.preventDefault();if(!busy && !record?.filename && !email.trim())setFile(event.dataTransfer.files[0] || null);}}>
-      {!record?.filename && !file && <label>Paste an email<textarea value={email} maxLength={32000} rows={2} disabled={busy}
-        onChange={event=>setEmail(event.target.value)}/></label>}
-      <div className="pilot-rfq-actions">
-        {!record?.filename && <label>Attach document<input ref={input} type="file" disabled={busy || Boolean(email.trim())}
-          accept=".pdf,.docx,.xls,.xlsx,.csv,.doc,.eml,.txt,.png,.jpg,.jpeg,.tif,.tiff"
-          onChange={event=>setFile(event.target.files[0] || null)}/></label>}
-        <label>Convert to <select value={target} disabled={busy} onChange={event=>{setTarget(event.target.value);setOptions(null);setRequisition('');}}>
-          <option value="">Choose a template</option>
-          <option value="request">RFQ list</option>
-          <option value="quotation">Supplier quotation</option>
-        </select></label>
-      </div>
-      {file && <p>{file.name} <button type="button" disabled={busy} onClick={()=>{setFile(null);input.current.value='';}}>Remove</button></p>}
-      <label>Instruction (optional)<textarea value={instruction} maxLength={4000} rows={2} disabled={busy}
-        placeholder='Convert this to our RFQ template' onChange={event=>setInstruction(event.target.value)}/></label>
-      <div className="pilot-rfq-actions">
-        <button type="submit" className="intake-primary" disabled={busy || !record || !(record.filename || file || email.trim()) ||
-          !(target || instruction.trim())}>{busy ? 'Working…' : record?.draft?.target===target && instruction.trim() ? 'Send' : 'Convert'}</button>
-        {last?.provider.state==='unavailable' && <button type="button" disabled={busy || !record.filename} onClick={()=>send(true)}>Convert locally</button>}
-      </div>
-    </form>
+      </form>}
+    {record?.turns.length>0 && <ProcessingDetails record={record} busy={busy} download={download}/>}
   </section>;
 }
 
@@ -190,33 +196,36 @@ export default function ProcurementConversionChat() {
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const [revision,setRevision] = useState(0);
-  const refresh = ()=>setRevision(value=>value+1);
+  const [open,setOpen] = useState(false);
+  const refresh=()=>setRevision(value=>value+1);
   useEffect(()=>{
-    const controller = new AbortController();
+    const controller=new AbortController();
     api.get(endpoint,{signal:controller.signal}).then(response=>setRecords(response.data.data))
-      .catch(error=>{if(!controller.signal.aborted)setError(errorText(error))});
+      .catch(error=>{if(!controller.signal.aborted)setError(errorText(error));});
     return ()=>controller.abort();
   },[revision]);
   async function create() {
-    setBusy(true);
-    setError('');
+    setBusy(true);setError('');
     try {
-      const response = await api.post(endpoint,{});
-      refresh();
-      navigate(page+'/'+response.data.data.id);
-    } catch (error) {setError(errorText(error));}
+      const response=await api.post(endpoint,{});
+      refresh();setOpen(false);navigate(page+'/'+response.data.data.id);
+    } catch (cause) {setError(errorText(cause));}
     finally {setBusy(false);}
   }
-  return <main className="pilot-rfq">
-    <aside className="pilot-rfq-sidebar">
-      <Link to="/procurement/chat-pilot">← Procurement chat</Link>
-      <h1>Conversions</h1>
-      <button type="button" disabled={busy} onClick={create}>New conversion</button>
-      {error && <p role="alert">{error}</p>}
-      <nav aria-label="Conversions">{records.map(record=><Link key={record.id} to={page+'/'+record.id}
-        aria-current={record.id===conversionId ? 'page' : undefined}>{record.filename || 'New conversion'}</Link>)}</nav>
+  return <div className="conversion-workspace">
+    <button className="cv-history-toggle" aria-controls="conversion-sidebar" aria-expanded={open} onClick={()=>setOpen(!open)}><History/>Conversions</button>
+    <aside id="conversion-sidebar" className={'cv-sidebar'+(open ? ' cv-open' : '')}>
+      <Link className="cv-back" to="/procurement/chat-pilot"><ArrowLeft/>Back to procurement chat</Link>
+      <h2>Conversions</h2>
+      <button className="cv-new" onClick={create} disabled={busy}><Plus/>{busy ? 'Creating…' : 'New conversion'}</button>
+      <nav aria-label="Recent conversions">{records.map(record=>{
+        const name=record.sourceTitle || record.filename || 'New conversion';
+        return <Link key={record.id} to={page+'/'+record.id} title={name} onClick={()=>setOpen(false)}
+          aria-current={record.id===conversionId ? 'page' : undefined}><FolderOpen/><span>{name}</span></Link>;
+      })}</nav>
     </aside>
-    {conversionId ? <Conversion key={conversionId} id={conversionId} onActivity={refresh}/> :
-      <section className="pilot-rfq-chat"><p>Start a conversion or reopen one from the list.</p></section>}
-  </main>;
+    <div className="cv-content">{error && <p role="alert" className="cv-error">{error}</p>}
+      <Conversion key={conversionId || 'new'} id={conversionId} onActivity={refresh}/>
+    </div>
+  </div>;
 }
