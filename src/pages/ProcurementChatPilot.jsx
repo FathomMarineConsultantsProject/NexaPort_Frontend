@@ -1,5 +1,6 @@
 import { Profiler, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import {Download,History,Paperclip,Send,X} from 'lucide-react';
 import api from '../api/axiosClient.js';
 import PilotQuoteComparison from './PilotQuoteComparison.jsx';
 import PilotRfqPdfPreview from './PilotRfqPdfPreview.jsx';
@@ -53,7 +54,7 @@ function profileComparison(_id, phase, actualDuration) {
   comparisonDiagnostic('comparison-commit', { phase, renderMs: Math.round(actualDuration) });
 }
 
-function FileLink({ path, filename, onError }) {
+function FileLink({ path, filename, onError, compact=false }) {
   async function follow(event) {
     event.preventDefault();
     try {
@@ -68,7 +69,10 @@ function FileLink({ path, filename, onError }) {
       onError(errorText(error));
     }
   }
-  return <a href={api.getUri({ url: path })} onClick={follow}>Download</a>;
+  return <a href={api.getUri({ url: path })} onClick={follow}
+    aria-label={compact ? `Download ${filename}` : undefined} title={compact ? `Download ${filename}` : undefined}>
+    {compact&&<Download size={15} aria-hidden="true"/>}{compact ? null : 'Download'}
+  </a>;
 }
 
 function AttachmentReceipt({ receipt }) {
@@ -120,7 +124,7 @@ function RequestTable({ lines, onCorrect }) {
   if (!lines.length) return null;
   return <details className="pilot-request-table" open={lines.length <= 8}>
     <summary>{lines.length} requested {lines.length === 1 ? 'line' : 'lines'}</summary>
-    <div className="pilot-comparison-scroll"><table>
+    <div className="intake-table-wrap pilot-comparison-scroll"><table>
       <thead><tr><th>Item and source</th><th>Description / specification</th><th>Identifier</th><th>Quantity</th><th>Unit</th></tr></thead>
       <tbody>{lines.map((line, index) => {
         const original = line.source_json;
@@ -188,7 +192,7 @@ function ExtractionDetails({ record, casePath, onError, onRecord }) {
       {job.result_json?.missing && ' · Missing rows: ' +
         (job.result_json.missing.map(row => row.sourceReference).join(', ') || 'none')}
     </p>)}
-    <div className="pilot-comparison-scroll"><table>
+    <div className="intake-table-wrap pilot-comparison-scroll"><table>
       <thead><tr><th>Item</th><th>Description / specification</th><th>Identifier</th><th>Quantity</th><th>Unit</th><th>Source</th></tr></thead>
       <tbody>{record.lines.map(line => {
         const current = { ...line.source_json, ...line.corrections_json };
@@ -225,6 +229,7 @@ function RequisitionChat({ caseId, onActivity }) {
   const rfqInput = useRef(null);
   const quotationsInput = useRef(null);
   const history = useRef(null);
+  const shouldStickToBottom = useRef(true);
   const requestId = useRef(null);
   const casePath = endpoint + '/' + caseId;
   const updateComparison = useCallback(comparison => {
@@ -249,7 +254,7 @@ function RequisitionChat({ caseId, onActivity }) {
   useEffect(() => {
     if (!history.current) return;
     comparisonDiagnostic('history-scroll-start');
-    history.current.scrollTop = history.current.scrollHeight;
+    if (shouldStickToBottom.current) history.current.scrollTop = history.current.scrollHeight;
     comparisonDiagnostic('history-scroll-done');
   }, [record?.messages.length]);
 
@@ -322,15 +327,15 @@ function RequisitionChat({ caseId, onActivity }) {
   }
   function pdfLinks(pdf) {
     const path = casePath + '/pdfs/' + pdf.id;
-    return <>
+    return <div className="pilot-pdf-card">
       <strong>RFQ for {pdf.supplier_name}</strong>{pdf.item_count > 0 && ' · ' + pdf.item_count + ' lines'}{' '}
       <button type="button" onClick={event => {
         previewTrigger.current = event.currentTarget;
         previewScrollTop.current = history.current?.scrollTop || 0;
         setPreview({ path, filename: pdf.filename });
-      }}>Open</button>{' · '}
+      }}>Open</button>
       <FileLink path={path} filename={pdf.filename} onError={setError} />
-    </>;
+    </div>;
   }
   const sourcePath = id => casePath + '/sources/' + id + '/download';
   const comparison = record?.comparison && (
@@ -339,7 +344,8 @@ function RequisitionChat({ caseId, onActivity }) {
   );
   return <section className="pilot-rfq-chat" aria-label="Requisition conversation">
     <header><h2>{record?.title || 'Requisition'}</h2></header>
-    <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}>
+    <div className="pilot-rfq-history" ref={history} hidden={Boolean(preview)}
+      onScroll={event=>{const pane=event.currentTarget;shouldStickToBottom.current=pane.scrollHeight-pane.scrollTop-pane.clientHeight<80}}>
       {error && <p role="alert">{error}</p>}
       {!record && !error && <p role="status">Loading requisition…</p>}
       {record && !record.messages.length && <p>Attach a PDF, Excel, Word, or CSV request and ask to extract items, find suppliers, or generate an RFQ.</p>}
@@ -354,10 +360,10 @@ function RequisitionChat({ caseId, onActivity }) {
             <strong>{message.kind === 'user' ? 'Buyer' : 'Procurement assistant'}</strong>
             <p>{message.body}</p>
             {answerOrigin && <small>{answerOrigin}</small>}
-            {details.documentQuestion?.citations?.length > 0 && <ul aria-label="Answer sources">
+            {details.documentQuestion?.citations?.length > 0 && <ul className="pilot-citations" aria-label="Answer sources">
               {details.documentQuestion.citations.map(ref => <li key={[ref.sourceId, ref.unit, ref.row, ...ref.cells].join(':')}>
                 {ref.filename} · {ref.location}{' '}
-                {renderSourceDownload(ref.sourceId, ref.filename)}
+                {ref.sourceId&&<FileLink path={sourcePath(ref.sourceId)} filename={ref.filename} onError={setError} compact/>}
               </li>)}
             </ul>}
             {attached.length > 0 && <ul aria-label="Files in this message">{attached.map(source => <li key={source.sourceId}>
@@ -400,15 +406,16 @@ function RequisitionChat({ caseId, onActivity }) {
     <form className="pilot-rfq-composer" onSubmit={send} hidden={Boolean(preview)}>
       <textarea aria-label="Message" placeholder="Extract items, generate an RFQ, or compare these quotes"
         rows={3} maxLength={8000} disabled={busy || !record} value={text}
+        onKeyDown={event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();event.currentTarget.form?.requestSubmit()}}}
         onChange={event => { requestId.current = null; setText(event.target.value); }} />
       <div className="pilot-rfq-actions">
         <input type="file" ref={rfqInput} hidden accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"
           onChange={event => selectFiles(event, 'request')} />
         <input type="file" ref={quotationsInput} hidden multiple accept=".pdf,.xls,.xlsx,.doc,.docx,.csv"
           onChange={event => selectFiles(event, 'quotation')} />
-        <button type="button" onClick={() => rfqInput.current?.click()} disabled={busy || !record}>Attach RFQ</button>
-        <button type="button" onClick={() => quotationsInput.current?.click()} disabled={busy || !record}>Attach supplier quotations</button>
-        <button type="submit" disabled={busy || !record || (!text.trim() && !attachments.length)}>{busy ? 'Working…' : 'Send'}</button>
+        <button type="button" onClick={() => rfqInput.current?.click()} disabled={busy || !record}><Paperclip aria-hidden="true"/>Attach RFQ</button>
+        <button type="button" onClick={() => quotationsInput.current?.click()} disabled={busy || !record}><Paperclip aria-hidden="true"/>Attach supplier quotations</button>
+        <button className="cv-primary" type="submit" disabled={busy || !record || (!text.trim() && !attachments.length)}>{busy ? 'Working…' : 'Send'}<Send aria-hidden="true"/></button>
       </div>
       {attachments.length > 0 && <ul aria-label="Selected attachments">
         {attachments.map(({id,file,purpose}) => <li key={id}>
@@ -417,7 +424,7 @@ function RequisitionChat({ caseId, onActivity }) {
             disabled={busy} onClick={() => {
               requestId.current = null;
               setAttachments(current => current.filter(item => item.id !== id));
-            }}>Remove</button>
+            }}><X size={14} aria-hidden="true"/>Remove</button>
         </li>)}
       </ul>}
     </form>
@@ -431,6 +438,7 @@ export default function ProcurementChatPilot() {
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState('');
   const [revision, setRevision] = useState(0);
+  const [historyOpen,setHistoryOpen] = useState(false);
   const refreshList = () => setRevision(value => value + 1);
 
   useEffect(() => {
@@ -449,6 +457,7 @@ export default function ProcurementChatPilot() {
     try {
       const { data } = await api.post(endpoint, {});
       refreshList();
+      setHistoryOpen(false);
       navigate(page + '/' + data.data.id);
     } catch (error) {
       setError(errorText(error));
@@ -458,14 +467,16 @@ export default function ProcurementChatPilot() {
   }
 
   return <main className="pilot-rfq">
-    <aside className="pilot-rfq-sidebar" aria-label="Your requisitions">
+    <button type="button" className="pilot-history-toggle" aria-controls="pilot-history-sidebar"
+      aria-expanded={historyOpen} onClick={()=>setHistoryOpen(open=>!open)}><History aria-hidden="true"/>Requisitions</button>
+    <aside id="pilot-history-sidebar" className={'pilot-rfq-sidebar'+(historyOpen?' pilot-open':'')} aria-label="Your requisitions">
       <Link to="/procurement/requisitions">← Procurement</Link>
       <h1>Requisitions</h1>
-      <Link to={page + '/convert'}>Convert a document</Link>
-      <button type="button" onClick={create} disabled={creating}>New requisition</button>
+      <button type="button" className="pilot-new" onClick={create} disabled={creating}>+ New requisition</button>
+      <Link className="pilot-convert" to={page + '/convert'}>Convert a document</Link>
       {error && <p role="alert">{error}</p>}
       <nav aria-label="Requisitions">
-        {cases.map(item => <Link key={item.id} to={page + '/' + item.id}
+        {cases.map(item => <Link key={item.id} to={page + '/' + item.id} onClick={()=>setHistoryOpen(false)}
           aria-current={item.id === caseId ? 'page' : undefined}>
           {item.title || 'Requisition ' + item.id.slice(0, 8)}
         </Link>)}

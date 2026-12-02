@@ -25,6 +25,16 @@ test('only advisory source notices can be marked reviewed; required template fie
  assert.ok(rowValidationErrors({...row(),quantity:'',reviewConfirmed:true},'USD').length);
 });
 
+test('attached quotation may omit a printed RFQ reference unless a mismatch needs review',()=>{
+ const required={code:'SOURCE_REVIEW',message:'Supplier Quotation!B3: Against RFQ is required.'};
+ const mismatch={code:'RFQ_REFERENCE_MISMATCH',message:'Printed RFQ reference differs from the requisition.'};
+ const draft={lines:[row()],defaultCurrency:'USD',rfqReference:'',warnings:[required]};
+ assert.deepEqual(activeWarnings(draft,undefined,'11111111-1111-4111-8111-111111111111'),[]);
+ assert.deepEqual(activeWarnings(draft),[required]);
+ draft.warnings.push(mismatch);
+ assert.deepEqual(activeWarnings(draft,undefined,'11111111-1111-4111-8111-111111111111'),[required,mismatch]);
+});
+
 test('a bad template discount stays actionable until its own cell is corrected',()=>{
  const warning={code:'SOURCE_REVIEW',message:'Supplier Quotation!K10: Line discount must be a nonnegative number.'};
  const draft={lines:[{...row(),reviewStatus:'validated',reviewConfirmed:true,lineDiscount:null}],

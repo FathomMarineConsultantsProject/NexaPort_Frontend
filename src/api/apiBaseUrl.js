@@ -22,8 +22,7 @@ if (import.meta.env?.DEV && !pilotMode && developmentMode === "local" &&
   !["localhost", "127.0.0.1", "[::1]"].includes(new URL(localApiBaseUrl).hostname)) {
   throw new Error("Local API mode requires a localhost API URL");
 }
-export const PILOT_CONFIGURATION_ERROR = !pilotMode ? null
-  : !import.meta.env?.DEV ? "The procurement chat pilot requires a local development build."
+export const PILOT_CONFIGURATION_ERROR = !pilotMode || !import.meta.env?.DEV ? null
   : import.meta.env?.VITE_API_MODE !== "local" ? "Set VITE_API_MODE=local for the procurement chat pilot."
   : !import.meta.env?.VITE_LOCAL_API_BASE_URL || !loopbackUrl(import.meta.env.VITE_LOCAL_API_BASE_URL)
     ? "Set VITE_LOCAL_API_BASE_URL to an absolute loopback HTTP(S) URL, such as http://127.0.0.1:5000/api."
@@ -36,7 +35,7 @@ export const API_BASE_URL = PILOT_CONFIGURATION_ERROR ? undefined : import.meta.
   : import.meta.env?.VITE_API_BASE_URL || DEPLOYED_API_BASE_URL;
 
 export function requirePilotLoopbackApi(config) {
-  if (!pilotMode) return;
+  if (!pilotMode || !import.meta.env?.DEV) return;
   if (PILOT_CONFIGURATION_ERROR) throw new Error(`Procurement Chat Pilot configuration error: ${PILOT_CONFIGURATION_ERROR}`);
   try {
     const effectiveUrl = new URL(config.url, config.baseURL || API_BASE_URL);

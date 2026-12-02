@@ -137,9 +137,13 @@ export function financialIssues(draft){
  for(const [currency,printed] of Object.entries(draft.statedTotals||{}))if(money(printed)!==money(calculated[currency]))issues.push(`Printed ${currency} total ${printed}; calculated ${calculated[currency]||'unavailable'}. Check item totals, freight, tax and discounts.`);
  return issues;
 }
-export function activeWarnings(draft,supplierName=draft?.supplierName){
+export function activeWarnings(draft,supplierName=draft?.supplierName,attachedRequisitionId=null){
  if(!draft)return [];
+ const printedRfqMismatch=(draft.warnings||[]).some(w=>
+  /(?:RFQ|REQUISITION).*?(?:MISMATCH|CONFLICT)|(?:MISMATCH|CONFLICT).*?(?:RFQ|REQUISITION)/i.test(w.code||'')||
+  /\b(?:RFQ|requisition)\b.{0,80}\b(?:mismatch|differs|conflict)\b|\b(?:mismatch|differs|conflict)\b.{0,80}\b(?:RFQ|requisition)\b/i.test(w.message||''));
  return (draft.warnings||[]).filter(w=>{
+   if(attachedRequisitionId&&!printedRfqMismatch&&/Against RFQ is required/i.test(w.message||''))return false;
    if(requiredTemplateFieldPresent(w,draft))return false;
   if(w.code==='MISSING_TOTAL')return !draft.sourceKind&&!draft.printedTotals?.total&&!draft.statedTotals?.[draft.defaultCurrency];
   if(w.code==='FINANCIAL_REVIEW')return financialIssues(draft).length>0;

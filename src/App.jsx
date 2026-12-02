@@ -148,7 +148,7 @@ const Shell = () => (
         <Route path="/procurement/admin/rfq-links" element={<AdminOnly><ProcurementRfqLinkAdmin /></AdminOnly>} />
         <Route path="/procurement/requisitions" element={<ProcurementOnly><IntakeList /></ProcurementOnly>} />
         <Route path="/procurement/chat-pilot" element={<ProcurementOnly><ProcurementChatPilot /></ProcurementOnly>} />
-        {import.meta.env.DEV && import.meta.env.VITE_PROCUREMENT_CHAT_PILOT === '1' && <>
+        {import.meta.env.VITE_PROCUREMENT_CHAT_PILOT === '1' && <>
           <Route path="/procurement/chat-pilot/convert" element={<ProcurementOnly><ProcurementConversionChat /></ProcurementOnly>} />
           <Route path="/procurement/chat-pilot/convert/:conversionId" element={<ProcurementOnly><ProcurementConversionChat /></ProcurementOnly>} />
         </>}

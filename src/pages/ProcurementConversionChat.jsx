@@ -80,6 +80,7 @@ function Conversion({id,onActivity}) {
   const nextFileInput = useRef(null);
   const location = useLocation();
   const incoming = location.state;
+  const returnRequisitionId = incoming?.returnRequisitionId || new URLSearchParams(location.search).get('returnRequisitionId');
   const [record,setRecord] = useState(null);
   const [file,setFile] = useState(incoming?.sourceFile || null);
   const [tab,setTab] = useState(incoming?.sourceEmail ? 'email' : 'upload');
@@ -90,12 +91,12 @@ function Conversion({id,onActivity}) {
   const [error,setError] = useState('');
   const [busy,setBusy] = useState('');
   const [options,setOptions] = useState(null);
-  const [requisition,setRequisition] = useState('');
+  const [requisition,setRequisition] = useState(returnRequisitionId || '');
   const lastSubmission = useRef(null);
   const activeId = useRef(id);
   const mounted = useRef(false);
   const sending = useRef(false);
-  const [now,setNow] = useState(Date.now());
+  const [now,setNow] = useState(()=>Date.now());
   const path = endpoint+'/'+id;
   useEffect(()=>{
     mounted.current=true;
@@ -115,7 +116,7 @@ function Conversion({id,onActivity}) {
     const next=event.target.files?.[0];event.target.value='';
     if(!next)return;
     if(!formats.includes(next.name.split('.').pop().toLowerCase())){setError(next.name+' · Choose a supported document format.');return;}
-    navigate(page,{state:{sourceFile:next,target:record?.draft?.target || target}});
+    navigate(page,{state:{sourceFile:next,target:record?.draft?.target || target,returnRequisitionId}});
   };
   async function send(local=false) {
     if (sending.current) return;
@@ -139,10 +140,10 @@ function Conversion({id,onActivity}) {
       setRecord(updated);
       lastSubmission.current=null;
       if (updated.turns.at(-1)?.status==='converted') {
-        setInstruction('');setCorrecting(false);setOptions(null);setRequisition('');
+        setInstruction('');setCorrecting(false);setOptions(null);setRequisition(returnRequisitionId || '');
       }
       if (updated.filename) {setFile(null);setEmail('');}
-      if (!id) navigate(page+'/'+updated.id,{replace:true});
+      if (!id) navigate(page+'/'+updated.id,{replace:true,state:incoming});
     } catch (cause) {setError([sourceFile?.name || (sourceEmail ? 'Pasted email' : record?.filename),errorText(cause)].filter(Boolean).join(' · '));}
     finally {sending.current=false;setBusy('');}
   }
@@ -168,7 +169,14 @@ function Conversion({id,onActivity}) {
         setOptions((await api.get(path+'/destinations')).data.data);
         return;
       }
-      const {data:{data:destination}}=await api.post(path+'/handoff',{revisionId:record.revisionId,requisitionId:requisition || undefined});
+      const payload={revisionId:record.revisionId,requisitionId:record.draft.target==='request' ? returnRequisitionId || undefined : requisition || undefined};
+      let destination;
+      try {({data:{data:destination}}=await api.post(path+'/handoff',payload));}
+      catch (cause) {
+        if (cause.response?.data?.code!=='REQUISITION_ITEMS_EXIST' ||
+            !window.confirm('This requisition already has items. Replace its current items with the converted draft?')) throw cause;
+        ({data:{data:destination}}=await api.post(path+'/handoff',{...payload,confirmReplaceItems:true}));
+      }
       if (mounted.current) navigate('/procurement/requisitions/'+destination.requisitionId+
         (destination.quoteId ? '?draftQuote='+destination.quoteId+'#received-quotations' : ''));
     } catch (cause) {setError(errorText(cause));}

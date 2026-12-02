@@ -414,6 +414,8 @@
 .intake-page .received-actions[aria-label="Quotation entry method"] button:hover{background:var(--np-color-surface-muted)}
 @media(min-width:851px){.intake-page #requested-items .intake-table-head>div:last-child{flex-wrap:nowrap;flex-shrink:0}.intake-page #requested-items .intake-table-head input{width:210px;flex:none}.intake-page #requested-items .intake-table-head select{width:170px;flex:none}}
 .intake-page .intake-conversion-controls .intake-upload{box-sizing:border-box;height:40px;min-height:40px;line-height:1;flex-shrink:0}
+.intake-page .intake-heading-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+@media(max-width:640px){.intake-page .intake-heading-actions{justify-content:flex-start;width:100%}}
 .intake-page #client-quotation .received-fields select{height:var(--np-control-height);padding:0 var(--np-space-3);line-height:normal}
 .intake-page .received-table td:nth-child(3){min-width:220px}
 .intake-page .received-table td:nth-child(3) select{display:block;width:100%;max-width:100%;padding:0 var(--np-space-3)}
@@ -426,3 +428,10 @@
 .intake-page .comparison-match-menu{z-index:50}
 @media(max-width:760px){.intake-page .intake-list-filters{grid-template-columns:repeat(2,minmax(0,1fr))}.intake-page .intake-list-filters label:first-child{grid-column:1/-1}.intake-page .intake-directory-row{grid-template-columns:minmax(0,1fr)}.intake-page .intake-directory-link{grid-template-columns:repeat(3,minmax(0,1fr))}.intake-page .intake-directory-link .intake-list-main{grid-column:1/-1}.intake-page .intake-directory-actions{padding-top:0}}
 @media(max-width:480px){.intake-page .intake-list-filters{grid-template-columns:minmax(0,1fr)}.intake-page .intake-list-filters label:first-child{grid-column:auto}.intake-page .intake-directory-link{grid-template-columns:repeat(2,minmax(0,1fr))}.intake-page .intake-directory-link time{text-align:left}}
+
+.intake-requisitions-page .intake-heading-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px}
+.intake-requisitions-page .intake-heading-actions :is(.intake-primary,.intake-secondary){display:inline-flex;align-items:center;justify-content:center;min-height:44px;box-sizing:border-box;padding:9px 16px;border-radius:8px;text-align:center;text-decoration:none;font:inherit;font-weight:500;line-height:1.3;white-space:normal}
+.intake-requisitions-page .intake-heading-actions .intake-primary{border:1px solid var(--np-color-accent);background:var(--np-color-accent);color:white}
+.intake-requisitions-page .intake-heading-actions .intake-secondary{border:1px solid var(--np-color-border);background:var(--np-color-surface);color:var(--np-color-accent)}
+.intake-requisitions-page .intake-heading-actions :is(.intake-primary,.intake-secondary):focus-visible{outline:2px solid var(--np-color-accent);outline-offset:2px}
+@media(max-width:650px){.intake-requisitions-page .intake-heading-actions{justify-content:flex-start}}
