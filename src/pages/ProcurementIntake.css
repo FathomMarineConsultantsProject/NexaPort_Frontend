@@ -513,6 +513,7 @@
 .fx-rates>p,.client-pricing>p{margin:0 0 8px;color:var(--np-color-text-muted);font-size:13px}
 .fx-rate{padding:12px;border:1px solid var(--np-color-border);border-radius:6px;font-size:13px}
 .fx-rate+.fx-rate{margin-top:8px}
+.fx-rate-head{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin-bottom:10px;font-size:15px}.fx-rate-inline{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-weight:600}.fx-rate-inline input{box-sizing:border-box;width:120px;min-height:36px;padding:7px 9px;border:1px solid var(--np-color-border);border-radius:6px;font:inherit}.fx-rates-lock{font-weight:600}
 .fx-rate dl,.client-pricing-totals{display:grid;gap:4px;margin:0}
 .fx-rate dl div{display:grid;grid-template-columns:150px minmax(0,1fr);gap:8px}
 .fx-rate dt,.client-pricing-totals dt{color:var(--np-color-text-muted)}

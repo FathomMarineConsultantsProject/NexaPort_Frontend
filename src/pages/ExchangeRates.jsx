@@ -28,18 +28,21 @@ function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
  };
  const typed=editing&&value!==''&&!validRate(value);
  return <div className="fx-rate" data-currency={row.to==='AUD'?row.from:row.to}>
+  <div className="fx-rate-head">
+   {editing?<label className="fx-rate-inline"><span>1 {row.from} =</span><input aria-label={row.editLabel} inputMode="decimal" autoFocus value={value} disabled={busy} onChange={event=>{setValue(event.target.value.trim());setSaveError('')}}/><span>{row.to}</span></label>
+    :<strong className="fx-rate-used">{row.used}</strong>}
+   {canEdit&&!editing&&!reset&&<button type="button" className="fx-rate-edit" aria-label={`Edit rate for ${row.from} to ${row.to}`} onClick={()=>{setEditing(true);setValue(row.value);setSaved('')}}>Edit rate</button>}
+   {canEdit&&!editing&&!reset&&record.override&&<button type="button" onClick={()=>{setReset(true);setSaved('')}}>Reset to automatic</button>}
+   {saved&&!editing&&!reset&&<small role="status">{saved}</small>}
+  </div>
   <dl>
    <div><dt>Published rate</dt><dd>{row.published}</dd></div>
-   <div><dt>Default deduction</dt><dd>{row.deduction}</dd></div>
-   <div><dt>Rate used</dt><dd><strong>{row.used}</strong></dd></div>
+   <div><dt>Automatic deduction</dt><dd>{row.deduction}</dd></div>
    <div><dt>Example</dt><dd>{row.example}</dd></div>
    <div><dt>Source</dt><dd>{row.status} · {row.date?'published '+row.date:'no published date'}{row.stale?' (out of date)':''}</dd></div>
   </dl>
   {row.blocked&&<p className="intake-warning" role="status">Automatic conversion is blocked. {canEdit?'Enter a positive rate.':'An administrator must enter a rate.'}</p>}
-  {canEdit&&!editing&&!reset&&<div className="fx-rate-actions"><button type="button" onClick={()=>{setEditing(true);setValue(row.value);setSaved('')}}>Edit rate</button>
-   {record.override&&<button type="button" onClick={()=>{setReset(true);setSaved('')}}>Reset to default</button>}{saved&&<small role="status">{saved}</small>}</div>}
   {canEdit&&(editing||reset)&&<div className="fx-rate-editor">
-   {editing&&<label>{row.editLabel}<input inputMode="decimal" value={value} disabled={busy} onChange={event=>{setValue(event.target.value.trim());setSaveError('')}}/></label>}
    {reset&&<p>Reset to the automatic rate: the latest published figure less the default deduction.</p>}
    {typed&&<p className="intake-error" role="alert">Enter a number greater than zero.</p>}
    {checking&&<p role="status">Checking the effect…</p>}
@@ -53,16 +56,16 @@ function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
    </div>}
    {error&&<p className="intake-error" role="alert">{error}</p>}
    <div className="fx-rate-actions"><button type="button" className="intake-primary" disabled={busy||!current||Boolean(current.blocker)||current.rankingChanged&&!keep} onClick={save}>{busy?'Saving…':saveLabel}</button>
-    {editing&&record.override&&<button type="button" disabled={busy} onClick={()=>{setEditing(false);setValue('');setReset(true)}}>Reset to default</button>}
+    {editing&&record.override&&<button type="button" disabled={busy} onClick={()=>{setEditing(false);setValue('');setReset(true)}}>Reset to automatic</button>}
     <button type="button" disabled={busy} onClick={close}>Cancel</button></div>
   </div>}
  </div>;
 }
 
-export default function ExchangeRates({rates,canEdit,onPreview,onSave,saveLabel='Save rate',savedLabel='Saved',note}){
+export default function ExchangeRates({rates,canEdit,lockReason,onPreview,onSave,saveLabel='Save rate',savedLabel='Saved',note}){
  const shown=foreignRates(rates);
  if(!shown.length)return null;
- return <section className="fx-rates" aria-label="Exchange rates"><h3>Exchange rates</h3>{note&&<p>{note}</p>}
+ return <section className="fx-rates" aria-label="Exchange rates"><h3>Exchange rates</h3>{note&&<p>{note}</p>}{!canEdit&&lockReason&&<p className="fx-rates-lock" role="note">{lockReason}</p>}
   {shown.map(record=><RateRow key={record.base+record.quote} record={record} canEdit={canEdit} onPreview={onPreview} onSave={onSave} saveLabel={saveLabel} savedLabel={savedLabel}/>)}
  </section>;
 }

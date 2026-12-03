@@ -3,14 +3,14 @@ import {createPortal} from 'react-dom';
 import {Check,ChevronDown} from 'lucide-react';
 import {portOptionIndex} from '../components/requests/requestPortState';
 import '../components/experts/CustomSelect.css';
-import {getComparison,getComparisonRates,getComparisonTestMode,previewComparison,saveComparisonMatches,saveComparisonRevision} from '../api/procurementIntakeApi';
+import {getComparison,getComparisonRates,getComparisonTestMode,previewComparison,previewComparisonRate,saveComparisonMatches,saveComparisonRate,saveComparisonRevision} from '../api/procurementIntakeApi';
 import {analyzeQuotationComparison,assignedItemsForOffer,availableMatchItems,ignoredMatch as ignored,needsMatchReview,searchMatchItems} from './quotationAnalysis';
 import SupplierReview,{PriceTable,ReviewPanel} from './SupplierReview';
 import {saveManualOffer} from '../services/quotationOfferEntry';
 import {procurementTestMode,saveTestDraft} from './procurementTestDraft';
 import CurrencySelect from '../components/CurrencySelect.jsx';
 import ExchangeRates from './ExchangeRates';
-import {withRate} from './pricingDisplay';
+import {rateLock,withRate} from './pricingDisplay';
 const err=e=>e.response?.data?.message||e.message||'Comparison unavailable';
 const statusLabel=m=>ignored(m)?'Ignored for draft':m.status==='matched'?(m.method==='automatic'?'Automatically matched':'Matched after review'):m.status==='extra'?'Confirmed extra':m.status==='alternative'?'Alternative':'Needs review';
 const analysisApi={getComparison,getComparisonRates,previewComparison,saveComparisonMatches};
@@ -131,7 +131,7 @@ function ManualOfferEditor({match,line,original,workspace,matches,busy,onReview}
  </div>;
 }
 
-export default function QuotationComparison({requisitionId,itemsRevision,itemCount=0,quotationRevision=0,onSaved,supportsDirectQuotationEntry=false}){
+export default function QuotationComparison({requisitionId,itemsRevision,itemCount=0,quotationRevision=0,onSaved,supportsDirectQuotationEntry=false,quoteRevisions,onComparisonChanged}){
  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false),[progress,setProgress]=useState(''),[openReview,setOpenReview]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[data,setData]=useState(null),[matches,setMatches]=useState([]),[currency,setCurrency]=useState('AUD'),[rates,setRates]=useState([]),[preview,setPreview]=useState(null),[overrides,setOverrides]=useState({}),[strategy,setStrategy]=useState(''),[selectedChoice,setSelectedChoice]=useState(null),[selectedSupplierId,setSelectedSupplierId]=useState(''),[saveError,setSaveError]=useState(''),[dirtyIds,setDirtyIds]=useState([]);
  const [preferredScope,setPreferredScope]=useState(false);
  const automationAttempts=useRef(new Set());
@@ -186,6 +186,12 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
   if(!next)throw Error('The published rate is unavailable');
   return rates.map(row=>row.base===record.base?next:row);
  };
+ // A finalized comparison saves a rate straight away; before that it is saved when the comparison is finalized.
+ const savedRates=Boolean(data?.comparison)&&currency===data.comparison.target_currency&&JSON.stringify(rates)===JSON.stringify(data.comparison.fx_snapshot_json);
+ const ratesLocked=rateLock({canOverride:Boolean(data?.canOverrideFx),revisions:quoteRevisions,comparisonId:savedRates?data.comparison.id:null,testMode:procurementTestMode});
+ const savedChange=(record,change)=>({comparisonRevisionId:data.comparison.id,currency:record.base,...change});
+ const previewSavedRate=(record,change)=>previewComparisonRate(requisitionId,savedChange(record,change));
+ const saveSavedRate=async(record,change,effect)=>{await saveComparisonRate(requisitionId,{...savedChange(record,change),requestKey:crypto.randomUUID(),expectedTotal:effect.afterTotal,keepSuppliers:effect.keepSuppliers});onComparisonChanged?.()};
  const selectedLines=()=>Object.fromEntries((preview?.allocations||[]).filter(row=>row.selectedLineId).map(row=>[row.itemId,row.selectedLineId]));
  const previewRate=async(record,change)=>{
   const next=await draftRates(record,change),value=await previewComparison(requisitionId,{targetCurrency:currency,rates:next,overrides:selectedLines()});
@@ -251,6 +257,8 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
  {error&&<p className="intake-error" role="alert">{error}</p>}{notice&&<p className="intake-notice" role="status">{notice}</p>}
  {open&&data&&supplierQuotes.length>0&&<>
  {data.comparison&&<div className="received-summary" role="status"><strong>Finalized comparison · revision {data.comparison.revision_number}</strong><span>{savedSupplierNames.length===1?'Complete single supplier':'Supplier split'} · {savedSupplierNames.join(', ')}</span><span>Items: {savedAllocation.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {data.comparison.target_currency} {data.comparison.totals_json?.grandTotal}</span></div>}
+ {(preview||data.comparison)&&<ExchangeRates rates={rates} canEdit={!ratesLocked} lockReason={ratesLocked} onPreview={savedRates?previewSavedRate:previewRate} onSave={savedRates?saveSavedRate:applyDraftRate}
+   saveLabel={savedRates?'Save rate':'Use this rate'} savedLabel={savedRates?'Saved':'Applied. It is saved when you finalize the comparison.'}/>}
  <SupplierReview review={reviewRows} single={oneSupplier} openKey={openReview} onToggle={setOpenReview} panel={panel}/>
  {preview&&<>
   <PriceTable workspace={shown} preview={preview} currency={currency} single={oneSupplier} busy={busy} onChoose={chooseOffer} onReview={openFor}/>
@@ -258,8 +266,6 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
    {bestSingle&&<article><h3>Cheapest complete supplier</h3><strong>{bestSingle.supplier} · {currency} {bestSingle.total}</strong><p>All items, including this supplier’s charges.</p><button type="button" className={strategy==='single'?'intake-primary':''} disabled={busy} onClick={()=>select('single',bestSingle)}>Select complete supplier</button></article>}
    {split?.available&&<article><h3>Split between suppliers</h3><strong>{currency} {split.total}</strong><p>{split.suppliers.map(s=>`${s.supplier}: items ${s.itemNumbers.join(', ')}`).join(' · ')}</p><button type="button" className={strategy==='split'?'intake-primary':''} disabled={busy} onClick={()=>select('split',split)}>Select split</button></article>}
   </div>}
-  {!data.comparison&&<ExchangeRates rates={rates} canEdit={Boolean(data.canOverrideFx)} onPreview={previewRate} onSave={applyDraftRate} saveLabel="Use this rate" savedLabel="Applied. It is saved when you finalize the comparison."/>}
-  {data.comparison&&rates.some(rate=>rate.base!==rate.quote)&&<p className="rfq-guidance">Exchange rates saved with this comparison are shown under <a href="#client-quotation">Client quotation</a>.</p>}
   <div className="comparison-next">
    <div className="received-summary" role="status"><strong>{uncovered.length?`${preview.allocations.length-uncovered.length} of ${preview.allocations.length} items selected`:'Selected · '+selectedSuppliers.join(', ')}</strong><span>{uncovered.length?'Total of selected items':'Total estimated landed cost'}: {preview.totals.currency} {preview.totals.grandTotal}</span>{preview.charges.map((charge,index)=><span key={charge.quoteId+':'+index}>Includes {charge.supplier} {charge.label||charge.kind}: {currency} {charge.amount}</span>)}</div>
    <div id="comparison-finalization" className="received-actions"><button type="button" className="intake-primary" disabled={busy||Boolean(finalizationReason)} onClick={allocate}>Confirm and continue to client quotation</button>{finalizationReason&&<p className="rfq-guidance" role="status">{finalizationReason}</p>}{saveError&&<p role="alert" className="intake-error">{saveError}</p>}{procurementTestMode&&(uncovered.length>0||matches.some(ignored))&&<button type="button" disabled={busy||dirtyIds.length>0||unresolved>0} onClick={continueTest}>Save Draft / Continue in Test Mode</button>}</div>

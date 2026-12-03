@@ -14,10 +14,13 @@ const exampleAmount = value => {
 };
 const inverse = value => trimRate((1/Number(value)).toFixed(6));
 
+// At least four decimals, so 0.63 reads as 0.6300; longer rates keep every saved digit.
+const shownRate = value => {const [whole,decimals='']=trimRate(value).split('.');return `${whole}.${decimals.padEnd(4,'0')}`};
+
 export function rateRow(record) {
   const aud=isAudPair(record);
   const from=aud?'AUD':record.base,to=aud?(record.base==='AUD'?record.quote:record.base):record.quote;
-  const quoted=value=>value?`1 ${from} = ${trimRate(value)} ${to}`:'Not available';
+  const quoted=value=>value?`1 ${from} = ${shownRate(value)} ${to}`:'Not available';
   const status=record.override?'Manual rate':'Automatic rate';
   const base={key:record.base,from,to,aud,status,date:record.effectiveDate||null,stale:Boolean(record.stale),editLabel:`1 ${from} buys ___ ${to}`};
   // A comparison saved before the AUD rule stored only the supplier-to-AUD multiplier.
@@ -27,10 +30,20 @@ export function rateRow(record) {
   const hundred=used&&aud?exampleAmount(Number(used)*100):null;
   return {...base,legacy,value:used?trimRate(used):'',
     published:legacy?'Not recorded':published?quoted(published):'Not available',
-    deduction:legacy?'None: saved before the 0.03 deduction':aud?`0.03 ${to} per AUD`:'None for this currency pair',
+    deduction:legacy?'None: saved before the 0.03 deduction':aud?`0.0300 ${to} per AUD`:'None for this currency pair',
     used:used?quoted(used):'No rate: the default rate is not positive',
     example:!used?'Not available':aud?`${to} ${hundred} = AUD 100`:`${from} 100 = ${to} ${exampleAmount(Number(used)*100)}`,
     blocked:!used};
+}
+
+// Why the rates cannot be edited here, or '' when they can. The server enforces the same rules.
+export function rateLock({canOverride,revisions,comparisonId,testMode}) {
+  const issued=(revisions||[]).filter(row=>comparisonId&&row.status==='issued'&&row.comparison_revision_id===comparisonId);
+  const accepted=issued.find(row=>row.client_accepted_at);
+  if (accepted) return `Locked: the client accepted quotation revision ${accepted.revision_number} at these saved rates. Accepted prices are never recalculated.`;
+  if (issued[0]) return `Locked: quotation revision ${issued[0].revision_number} has been issued at these saved rates.`;
+  if (testMode) return 'Rates cannot be edited in local test mode.';
+  return canOverride?'':'Only an administrator (Super Admin) can edit exchange rates. Ask one to change a rate before the quotation is issued.';
 }
 
 // A rate typed before finalization; the server recalculates every figure from it.
