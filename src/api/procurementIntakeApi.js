@@ -74,6 +74,9 @@ export const getComparisonTestMode=async(id)=>(await axiosClient.get(`${base}/${
 export const getComparisonRates=async(id,target)=>(await axiosClient.get(`${base}/${id}/comparison/rates`,{params:{target}})).data.data;
 export const saveComparisonMatches=async(id,body)=>(await axiosClient.post(`${base}/${id}/comparison/matches`,body)).data.data;
 export const previewComparison=async(id,body)=>(await axiosClient.post(`${base}/${id}/comparison/preview`,body)).data.data;
+export const previewClientQuotation=async(id,body)=>(await axiosClient.post(`${base}/${id}/client-quotations/preview`,body)).data.data;
+export const previewComparisonRate=async(id,body)=>(await axiosClient.post(`${base}/${id}/comparison/fx/preview`,body)).data.data;
+export const saveComparisonRate=async(id,body)=>(await axiosClient.post(`${base}/${id}/comparison/fx`,body)).data.data;
 export const getClientPricingPolicy=async id=>(await axiosClient.get(`${base}/${id}/client-pricing-policy`)).data.data;
 export const saveClientPricingPolicy=async(id,body)=>(await axiosClient.put(`${base}/${id}/client-pricing-policy`,body)).data.data;
 export const getClientQuotations=async id=>(await axiosClient.get(`${base}/${id}/client-quotations`)).data.data;

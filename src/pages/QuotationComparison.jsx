@@ -9,6 +9,8 @@ import SupplierReview,{PriceTable,ReviewPanel} from './SupplierReview';
 import {saveManualOffer} from '../services/quotationOfferEntry';
 import {procurementTestMode,saveTestDraft} from './procurementTestDraft';
 import CurrencySelect from '../components/CurrencySelect.jsx';
+import ExchangeRates from './ExchangeRates';
+import {withRate} from './pricingDisplay';
 const err=e=>e.response?.data?.message||e.message||'Comparison unavailable';
 const statusLabel=m=>ignored(m)?'Ignored for draft':m.status==='matched'?(m.method==='automatic'?'Automatically matched':'Matched after review'):m.status==='extra'?'Confirmed extra':m.status==='alternative'?'Alternative':'Needs review';
 const analysisApi={getComparison,getComparisonRates,previewComparison,saveComparisonMatches};
@@ -178,6 +180,18 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
   }catch(e){if(e.quotationSaved){setPreview(null);setSelectedChoice(null)}setError((persisted?'Saved, but prices could not be refreshed. ':'')+stage+': '+err(e));return persisted}
   finally{setProgress('');setBusy(false);busyRef.current=false}
  };
+ // Before finalization a rate belongs to the working comparison and is saved with it.
+ const draftRates=async(record,change)=>{
+  const next=change.reset?(await getComparisonRates(requisitionId,currency)).find(row=>row.base===record.base):withRate(record,change.rate);
+  if(!next)throw Error('The published rate is unavailable');
+  return rates.map(row=>row.base===record.base?next:row);
+ };
+ const selectedLines=()=>Object.fromEntries((preview?.allocations||[]).filter(row=>row.selectedLineId).map(row=>[row.itemId,row.selectedLineId]));
+ const previewRate=async(record,change)=>{
+  const next=await draftRates(record,change),value=await previewComparison(requisitionId,{targetCurrency:currency,rates:next,overrides:selectedLines()});
+  return {target:currency,next,preview:value,newRate:next.find(row=>row.base===record.base),beforeTotal:preview?.totals.grandTotal,afterTotal:value.totals.grandTotal,rankingChanged:false};
+ };
+ const applyDraftRate=async(_record,_change,effect)=>{setRates(effect.next);setPreview(effect.preview);setStrategy(strategy&&'manual');setSelectedChoice(null);setOverrides(selectedLines());saveKeyRef.current=null};
  const analyze=()=>refreshComparison(null,'all');
  const chooseSupplier=()=>refreshComparison(null,'supplier');
  const reviewOffer=(match,change,commercial=null)=>refreshComparison({lineId:match?.quotationLineId,match,change,commercial});
@@ -244,6 +258,8 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
    {bestSingle&&<article><h3>Cheapest complete supplier</h3><strong>{bestSingle.supplier} · {currency} {bestSingle.total}</strong><p>All items, including this supplier’s charges.</p><button type="button" className={strategy==='single'?'intake-primary':''} disabled={busy} onClick={()=>select('single',bestSingle)}>Select complete supplier</button></article>}
    {split?.available&&<article><h3>Split between suppliers</h3><strong>{currency} {split.total}</strong><p>{split.suppliers.map(s=>`${s.supplier}: items ${s.itemNumbers.join(', ')}`).join(' · ')}</p><button type="button" className={strategy==='split'?'intake-primary':''} disabled={busy} onClick={()=>select('split',split)}>Select split</button></article>}
   </div>}
+  {!data.comparison&&<ExchangeRates rates={rates} canEdit={Boolean(data.canOverrideFx)} onPreview={previewRate} onSave={applyDraftRate} saveLabel="Use this rate" savedLabel="Applied. It is saved when you finalize the comparison."/>}
+  {data.comparison&&rates.some(rate=>rate.base!==rate.quote)&&<p className="rfq-guidance">Exchange rates saved with this comparison are shown under <a href="#client-quotation">Client quotation</a>.</p>}
   <div className="comparison-next">
    <div className="received-summary" role="status"><strong>{uncovered.length?`${preview.allocations.length-uncovered.length} of ${preview.allocations.length} items selected`:'Selected · '+selectedSuppliers.join(', ')}</strong><span>{uncovered.length?'Total of selected items':'Total estimated landed cost'}: {preview.totals.currency} {preview.totals.grandTotal}</span>{preview.charges.map((charge,index)=><span key={charge.quoteId+':'+index}>Includes {charge.supplier} {charge.label||charge.kind}: {currency} {charge.amount}</span>)}</div>
    <div id="comparison-finalization" className="received-actions"><button type="button" className="intake-primary" disabled={busy||Boolean(finalizationReason)} onClick={allocate}>Confirm and continue to client quotation</button>{finalizationReason&&<p className="rfq-guidance" role="status">{finalizationReason}</p>}{saveError&&<p role="alert" className="intake-error">{saveError}</p>}{procurementTestMode&&(uncovered.length>0||matches.some(ignored))&&<button type="button" disabled={busy||dirtyIds.length>0||unresolved>0} onClick={continueTest}>Save Draft / Continue in Test Mode</button>}</div>
@@ -251,7 +267,6 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
  </>}
  <details className="comparison-details"><summary>Details</summary>
   <h4>Quotation line → original item</h4>{matches.map(m=>{const line=lineBy.get(m.quotationLineId),item=itemBy.get(m.requisitionItemId);return <p key={m.quotationLineId}>{line?.supplier_name} line {line?.source_order}: {line?.description} → {item?`item ${item.clientItemNumber} · ${item.description}`:'No original item'} ({statusLabel(m)}) {m.reason}</p>})}
-  {rates.length>0&&<><h4>Exchange rates</h4><p>{rates.map(r=>`${r.base}→${r.quote} ${r.rate} · ${r.provider} ${r.effectiveDate}${r.stale?' (stale)':''}`).join(' | ')}</p><details><summary>Administrator FX override</summary>{rates.map((r,index)=><div key={r.base}><label>{r.base} to {r.quote} rate<input value={r.rate} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,rate:e.target.value,override:true}:x));setPreview(null)}}/></label><label>Reason<input value={r.reason||''} onChange={e=>{setRates(old=>old.map((x,i)=>i===index?{...x,reason:e.target.value,override:true}:x));setPreview(null)}}/></label></div>)}</details></>}
   {preview&&!oneSupplier&&<><h4>Supplier totals</h4>{strategies.single.map(s=><p key={s.quoteId}>{s.supplier}: {s.available?`${currency} ${s.total} including charges`:s.reason}</p>)}<p>{strategies.limitation} {split?.method}</p></>}
   {preview?.limitations?.length>0&&<p>{preview.limitations.join(' · ')}</p>}
   {data.comparison&&<><h4>Saved allocation</h4>{savedAllocation.map(a=>{const item=itemBy.get(a.itemId),line=lineBy.get(a.selectedLineId);return <p key={a.itemId}>{item?.clientItemNumber} · {item?.description}: {line?.supplier_name||'Unavailable'} · {a.selectedPrice?.originalCurrency||line?.currency} {a.selectedPrice?.originalUnitPrice||line?.unit_price}</p>})}</>}

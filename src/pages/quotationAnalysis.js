@@ -78,10 +78,16 @@ export async function analyzeQuotationComparison({requisitionId,currency,previou
   const validItems=new Set(workspace.items.map(item=>item.id));
   const assignments=new Map(workspace.matches.filter(match=>match.status==='matched'&&!match.purchasingBlocker).map(match=>[match.quotationLineId,match.requisitionItemId]));
   const validOverrides=Object.fromEntries(Object.entries(overrides).filter(([itemId,lineId])=>validItems.has(itemId)&&assignments.get(lineId)===itemId));
-  const reusable=sameSource&&cachedRates?.length&&cachedRates.every(rate=>rate.quote===currency&&!rate.stale&&!rate.override
-    &&Date.now()-Date.parse(rate.effectiveDate)<4*86400000);
+  // An AUD pair saved before the default deduction has no pair record and is refreshed by an explicit analysis.
+  const current=rate=>rate.quote===currency&&(rate.base===rate.quote||rate.base!=='AUD'&&rate.quote!=='AUD'||Boolean(rate.pair));
+  const reusable=sameSource&&cachedRates?.length&&cachedRates.every(rate=>current(rate)&&(rate.override||!rate.stale&&Date.now()-Date.parse(rate.effectiveDate)<4*86400000));
   if(!reusable)onProgress('Refreshing exchange rates');
-  const rates=reusable?cachedRates:await api.getComparisonRates(requisitionId,currency);
+  let rates=cachedRates;
+  if(!reusable){
+    // A rate an administrator set for this comparison survives a refresh.
+    const manual=new Map((cachedRates||[]).filter(rate=>rate.override&&current(rate)).map(rate=>[rate.base,rate]));
+    rates=(await api.getComparisonRates(requisitionId,currency)).map(rate=>manual.get(rate.base)||rate);
+  }
   onProgress('Calculating purchasing strategies');
   const preview=await api.previewComparison(requisitionId,{targetCurrency:currency,rates,overrides:validOverrides,...(selection?{selection}:{})});
   return {workspace,matches:workspace.matches,rates,preview,overrides:validOverrides,automation};
