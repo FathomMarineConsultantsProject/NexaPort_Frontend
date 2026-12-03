@@ -506,4 +506,5 @@
 .comparison-details{margin:14px 0;padding:12px 16px;border:1px solid var(--np-color-border);border-radius:8px;font-size:13px;overflow-wrap:anywhere}
 .comparison-details summary{cursor:pointer}
 @media(max-width:750px){.comparison-price-sheet table.comparison-single td,.comparison-price-sheet table.comparison-single th{display:block}.supplier-review-entry{align-items:flex-start}}
-
+.supplier-review-check{display:flex;gap:8px;align-items:center}
+.supplier-review-check input{width:16px;height:16px;min-height:0;flex:none}

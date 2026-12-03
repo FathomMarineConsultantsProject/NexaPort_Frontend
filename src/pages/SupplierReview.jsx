@@ -10,14 +10,16 @@ const quotedPrice=line=>line?.unit_price?(line.currency||'')+' '+trimNumber(line
 export function ReviewPanel({entry,workspace,matches,busy,onSave,Picker,renderEditor}){
  const match=matches.find(row=>row.quotationLineId===entry.lineId),line=workspace.lines.find(row=>row.id===entry.lineId);
  const [itemId,setItemId]=useState(match?.requisitionItemId||entry.itemId||match?.suggestedItemId||null);
- const [status,setStatus]=useState('');
+ const [status,setStatus]=useState(''),[checked,setChecked]=useState('');
  const item=workspace.items.find(row=>row.id===itemId),original=workspace.items.find(row=>row.id===entry.itemId);
  if(!match||!line)return <div className="supplier-review-panel"><p>{original?itemName(original)+' has no offer from this supplier.':'No offer to review.'}</p>{renderEditor?.(null,original)}</div>;
  const alternative=match.status==='alternative'||line.is_alternative===true;
  const taken=Boolean(itemId&&!alternative&&assignedItemsForOffer(matches,match,workspace.lines).has(itemId));
+ // Linking a product that conflicts with the evidence needs an explicit acknowledgement first.
+ const conflicting=Boolean(itemId&&(match.status==='conflict'&&itemId===(match.requisitionItemId||match.suggestedItemId||entry.itemId)||match.candidates?.find(row=>row.itemId===itemId)?.conflict));
  const save=async(change)=>{setStatus('saving');setStatus(await onSave(match,change)?'saved':'')};
  const link={status:alternative?'alternative':'matched',requisitionItemId:itemId,unitConfirmed:false,
-  reason:itemId===match.requisitionItemId&&match.status==='matched'?match.reason:'Item selected by buyer'};
+  reason:conflicting?'Conflict reviewed and item selected by buyer':itemId===match.requisitionItemId&&match.status==='matched'?match.reason:'Item selected by buyer'};
  const unit=entry.state==='confirm_unit',approval=entry.state==='alternative_approval';
  const needsPicker=['check_match','choose_item','conflict'].includes(entry.state);
  return <div className="supplier-review-panel">
@@ -29,8 +31,9 @@ export function ReviewPanel({entry,workspace,matches,busy,onSave,Picker,renderEd
   {approval&&<button type="button" className="intake-primary" disabled={busy} onClick={()=>save({status:'matched',requisitionItemId:match.requisitionItemId,unitConfirmed:false,reason:'Alternative approved by buyer'})}>Approve this alternative</button>}
   {needsPicker&&<div className="supplier-review-pick">
    <span>Original item</span>
-   <Picker line={line} items={alternative?workspace.items:availableMatchItems(workspace.items,assignedItemsForOffer(matches,match,workspace.lines),itemId)} value={itemId} onChange={value=>{setItemId(value);setStatus('')}} disabled={busy}/>
-   <button type="button" className="intake-primary" disabled={busy||!itemId||taken} onClick={()=>save(link)}>{match.soleItem&&itemId===match.suggestedItemId?'Confirm this item':'Save selection'}</button>
+   <Picker line={line} items={alternative?workspace.items:availableMatchItems(workspace.items,assignedItemsForOffer(matches,match,workspace.lines),itemId)} value={itemId} onChange={value=>{setItemId(value);setStatus('');setChecked('')}} disabled={busy}/>
+   {conflicting&&<label className="supplier-review-check"><input type="checkbox" checked={checked===itemId} disabled={busy} onChange={event=>setChecked(event.target.checked?itemId:'')}/> I checked the difference and this offer supplies the requested item</label>}
+   <button type="button" className="intake-primary" disabled={busy||!itemId||taken||conflicting&&checked!==itemId} onClick={()=>save(link)}>{match.soleItem&&itemId===match.suggestedItemId?'Confirm this item':'Save selection'}</button>
    {taken&&<small>Another offer in this quotation already covers that item.</small>}
    {item&&<small>{itemName(item)} · {trimNumber(item.quantity)} {item.uom}</small>}
   </div>}

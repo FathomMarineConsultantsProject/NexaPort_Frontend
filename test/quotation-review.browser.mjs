@@ -98,6 +98,12 @@ try{
  assert.equal(saves,1);
  assert.equal(matches.find(m=>m.quotationLineId==='a2').requisitionItemId,'i2');
  assert.equal(matches.find(m=>m.quotationLineId==='b1').status,'conflict');
+ const beta=page.locator('.supplier-review-supplier').filter({hasText:'Beta'});
+ await beta.getByRole('button',{name:'Review'}).click();
+ assert.ok(await beta.getByRole('button',{name:'Save selection'}).isDisabled());
+ await beta.getByLabel('I checked the difference',{exact:false}).check();
+ assert.ok(await beta.getByRole('button',{name:'Save selection'}).isEnabled());
+ assert.equal(saves,1);
  await page.reload();
  await page.getByText('All 12 items ready',{exact:false}).waitFor();
  assert.equal(saves,1);
