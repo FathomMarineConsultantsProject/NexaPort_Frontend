@@ -142,8 +142,10 @@ export function financialDifferences(draft){
  for(const [index,charge] of (draft.charges||[]).entries())if(money(charge.amount)===null)found.push({code:'MISSING_CHARGE',chargeIndex:index,field:'amount',
   message:`Charge ${index+1} (${charge.kind}) has no amount. Enter the printed amount or remove the unsupported charge.`});
  const calculated=totals(draft);
+ // A printed total may include or leave out the alternative offers listed beside the main ones.
+ const withoutAlternatives=totals({...draft,lines:(draft.lines||[]).filter(row=>!row.isAlternative)});
  for(const [currency,printed] of Object.entries(draft.statedTotals||{})){
-  if(printed==null||printed===''||money(printed)===money(calculated[currency]))continue;
+  if(printed==null||printed===''||[calculated[currency],withoutAlternatives[currency]].some(value=>value!=null&&money(printed)===money(value)))continue;
   const comparable=money(printed)!==null&&calculated[currency]!=null;
   found.push({code:'DOCUMENT_TOTAL_MISMATCH',sourceOrder:null,currency,field:'statedTotal',
    ...(comparable?{accept:`Accepted difference: total ${currency} printed ${fmt(money(printed))}; calculated ${calculated[currency]}`}:{}),

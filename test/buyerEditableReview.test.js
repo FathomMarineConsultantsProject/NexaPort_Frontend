@@ -110,3 +110,12 @@ test('correcting a value clears both the template-cell notice and its item notic
   fixed.lines=[{...fixed.lines[0],reviewConfirmed:true,reviewStatus:'corrected'}];
   assert.deepEqual(activeWarnings(fixed,'Typed Supplier'),[]);
 });
+
+test('a printed total may include or leave out an alternative offer',()=>{
+  const draft={defaultCurrency:'USD',statedTotals:{USD:'900'},charges:[],resolvedWarnings:[],lines:[
+    {sourceOrder:1,description:'Valve',quantity:'1',unitPrice:'900',statedLineTotal:'900',currency:'USD'},
+    {sourceOrder:2,description:'Optional kit',quantity:'1',unitPrice:'90',statedLineTotal:'90',currency:'USD',isAlternative:true}]};
+  assert.deepEqual(financialIssues(draft),[]);
+  assert.deepEqual(financialIssues({...draft,statedTotals:{USD:'990'}}),[]);
+  assert.equal(financialIssues({...draft,statedTotals:{USD:'950'}}).length,1);
+});
