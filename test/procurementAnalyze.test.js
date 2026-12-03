@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {analyzeQuotationComparison,assignedItemsForOffer,availableMatchItems,needsMatchReview,reviewMatches,searchMatchItems} from '../src/pages/quotationAnalysis.js';
+import {analyzeQuotationComparison,assignedItemsForOffer,availableMatchItems,needsMatchReview,reviewMatches,searchMatchItems,supplierHeadline,trimNumber,printedTotals} from '../src/pages/quotationAnalysis.js';
 
 const workspace=()=>({items:[{id:'item-1'}],quotes:[{quote_id:'supplier',revision_id:'finalized-revision'}],lines:[{id:'line-1',revision_id:'finalized-revision'}],matches:[{quotationRevisionId:'finalized-revision',quotationLineId:'line-1',requisitionItemId:'item-1',status:'matched',method:'automatic',reason:'IMPA and item number',score:100}],matchRevision:null});
 test('one analysis persists safe matches once, fetches FX, and previews after refresh',async()=>{
@@ -92,3 +92,29 @@ test('Choose Supplier scopes product recovery and preview, while Analyze & Compa
  assert.deepEqual(saves.map(save=>save.autoResolve),[{supplierId:'A'},{supplierId:null}]);
  assert.deepEqual(previews,[selection,selection,undefined]);
 });
+
+test('a unit confirmation is saved for that offer and reported only after the server returns it',async()=>{
+ let current=workspace(),sent;const persisted=[];
+ current.matchRevision='prior';
+ const previous=structuredClone(current),edit={...previous.matches[0],status:'matched',requisitionItemId:'item-1',method:'manual',reviewed:true,unitConfirmed:true};
+ const api={getComparison:async()=>structuredClone(current),saveComparisonMatches:async(_id,body)=>{sent=body.decisions[0];current.matchRevision='saved';current.matches[0]=edit},getComparisonRates:async()=>{throw new Error('rates down')},previewComparison:async()=>({})};
+ const input={requisitionId:'r',currency:'AUD',previous:{data:previous,matches:[edit]},dirtyIds:['line-1'],requestKeyFor:()=> 'key',onProgress:()=>{},onPersisted:value=>persisted.push(value.matchRevision)};
+ await assert.rejects(analyzeQuotationComparison(input,api),/rates down/);
+ assert.equal(sent.unitConfirmed,true);assert.deepEqual(persisted,['saved']);
+ current=structuredClone(previous);
+ const ignored={...api,saveComparisonMatches:async()=>{current.matchRevision='saved';current.matches[0]={...edit,unitConfirmed:false}}};
+ await assert.rejects(analyzeQuotationComparison(input,ignored),/did not persist/);
+ assert.deepEqual(persisted,['saved']);
+});
+
+test('supplier review wording, model search and an alternative beside the genuine offer',()=>{
+ assert.equal(supplierHeadline({entries:[],totalItems:4}),'All 4 items ready ✓');
+ assert.equal(supplierHeadline({entries:[{}],totalItems:4,matched:3}),'3 of 4 items matched');
+ assert.deepEqual([trimNumber('810.0000'),trimNumber('1.5000'),trimNumber('3.000')],['810','1.50','3']);
+ assert.deepEqual(printedTotals({printed_totals:{USD:'1274.00',note:'x'}}),['USD 1,274.00']);
+ const items=[{id:'a',description:'Starter motor, model S114-483A'},{id:'b',description:'Pump'}];
+ assert.deepEqual(searchMatchItems(items,'s114483a'),[items[0]]);
+ const offers=[{quotationLineId:'alt',quotationRevisionId:'r',status:'matched',requisitionItemId:'a'}];
+ assert.equal(assignedItemsForOffer(offers,{quotationLineId:'genuine',quotationRevisionId:'r'},[{id:'alt',is_alternative:true}]).size,0);
+});
+

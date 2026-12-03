@@ -477,3 +477,33 @@
  .received-quotations .received-table td:nth-child(9)::before{content:'Technical files'}
 }
 .received-quotations .received-table input[type=checkbox]{width:18px;height:18px;min-height:0;flex:none;padding:0}
+.supplier-review{margin:16px 0;padding:14px 18px;border:1px solid var(--np-color-border);border-radius:8px;background:var(--np-color-surface)}
+.supplier-review h3{margin:0 0 8px;font-size:16px;color:var(--np-color-text)}
+.supplier-review-supplier{padding:8px 0;border-top:1px solid var(--np-slate-200)}
+.supplier-review-headline{margin:0;font-size:14px;color:var(--np-color-text)}
+.supplier-review ul{list-style:none;margin:6px 0 0;padding:0}
+.supplier-review li{padding:6px 0;font-size:13px;overflow-wrap:anywhere}
+.supplier-review li>small{display:block;color:var(--np-color-text-muted)}
+.supplier-review-entry{display:flex;gap:12px;align-items:center;justify-content:space-between}
+.supplier-review-entry em{font-style:normal;font-weight:600}
+.supplier-review b,.supplier-review-tick,.comparison-price-sheet .supplier-review-tick{color:#1f7a50}
+.supplier-review button,.comparison-offer button,.comparison-price-state button{min-height:32px;padding:5px 12px;border:1px solid var(--np-color-border);border-radius:7px;background:var(--np-color-surface);color:var(--np-color-accent);cursor:pointer;font:inherit}
+.supplier-review button.intake-primary{background:var(--np-color-accent);border-color:var(--np-color-accent);color:var(--np-color-surface)}
+.supplier-review button:disabled{opacity:.55;cursor:default}
+.supplier-review-panel{margin:8px 0;padding:12px 14px;border-radius:8px;background:#f8faf9;border:1px solid var(--np-slate-200)}
+.supplier-review-panel p{margin:0 0 8px}
+.supplier-review-pick{display:grid;gap:6px;justify-items:start;margin-bottom:10px}
+.supplier-review-pick .comparison-match-select{width:min(100%,460px)}
+.supplier-review-panel .comparison-review-controls{margin-top:8px}
+.comparison-offer{display:flex;gap:10px;align-items:flex-start;padding:8px;border:1px solid transparent;border-radius:7px}
+.comparison-offer+.comparison-offer{margin-top:6px;border-top-color:var(--np-slate-200)}
+.comparison-offer.selected{background:#edf7f2;border-color:#2d815d}
+.comparison-offer input{width:16px;height:16px;min-height:0;margin-top:2px;flex:none}
+.comparison-offer>span{min-width:0;overflow-wrap:anywhere}
+.comparison-price-sheet .comparison-offer strong small{display:inline;font-weight:400}
+.comparison-price-sheet table.comparison-single{min-width:0}
+.comparison-next{margin:16px 0}
+.comparison-details{margin:14px 0;padding:12px 16px;border:1px solid var(--np-color-border);border-radius:8px;font-size:13px;overflow-wrap:anywhere}
+.comparison-details summary{cursor:pointer}
+@media(max-width:750px){.comparison-price-sheet table.comparison-single td,.comparison-price-sheet table.comparison-single th{display:block}.supplier-review-entry{align-items:flex-start}}
+

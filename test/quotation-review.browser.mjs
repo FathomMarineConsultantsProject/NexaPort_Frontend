@@ -23,7 +23,7 @@ let matches=lines.map(line=>({
 let saves=0,previews=0;
 const server=await createServer({configFile:false,server:{host:'127.0.0.1',port:0},plugins:[react(),{
  name:'isolated-quotation-review',
- transform(_source,id){if(id.endsWith('/src/api/apiBaseUrl.js'))return 'export const API_BASE_URL="/browser-api";'},
+ transform(_source,id){if(id.endsWith('/src/api/apiBaseUrl.js'))return 'export const API_BASE_URL="/browser-api";export const PILOT_CONFIGURATION_ERROR=null;export function requirePilotLoopbackApi(config){return config}';},
  configureServer(vite){
   vite.middlewares.use('/quotation-review',async(req,res)=>{
    const html=await vite.transformIndexHtml(req.originalUrl||'/quotation-review',`<!doctype html><div id="root"></div>
@@ -32,7 +32,7 @@ import {createElement} from 'react';
 import {createRoot} from 'react-dom/client';
 import Comparison from '/src/pages/QuotationComparison.jsx';
 import '/src/pages/ProcurementIntake.css';
-createRoot(document.getElementById('root')).render(createElement(Comparison,{requisitionId:'browser-fixture'}));
+createRoot(document.getElementById('root')).render(createElement(Comparison,{requisitionId:'browser-fixture',itemCount:12}));
 </script>`);
    res.setHeader('Content-Type','text/html');
    res.end(html);
@@ -59,74 +59,50 @@ try{
   }else if(path.endsWith('/rates'))data=[{base:'AUD',quote:'AUD',rate:'1',provider:'identity'}];
   else if(path.endsWith('/preview')){
    previews++;
-   const complete=matches.some(m=>m.quotationLineId==='a2'&&m.status==='matched'&&m.requisitionItemId==='i2');
-   const overrides=Object.fromEntries(items.map((item,i)=>[item.id,'a'+(i+1)]));
-   data={allocations:items.map(item=>({itemId:item.id,requiredQuantity:'1',options:[],status:!complete&&item.id==='i2'?'missing':'covered'})),
-    totals:{currency:'AUD',grandTotal:complete?'120.00':'110.00'},charges:[],limitations:[],
-    strategies:{split:{available:false},single:[{quoteId:'a',supplier:'Alpha',available:complete,total:'120.00',reason:'Review nozzle',overrides}]}};
-  }else data={items,quotes,lines,matches,matchRevision:'m'+saves,comparison:null};
+   data={allocations:items.map(item=>({itemId:item.id,requiredQuantity:'1',options:[],offers:[],status:'missing',selectedLineId:null})),
+    totals:{currency:'AUD',grandTotal:'0.00'},charges:[],limitations:[],strategies:{split:{available:false},single:[]}};
+  }else{
+   const linked=matches.find(m=>m.quotationLineId==='a2').status==='matched';
+   const entry=(lineId,itemId,state,message)=>({lineId,itemId,itemNumber:itemId?.slice(1),description:itemId?items.find(i=>i.id===itemId).description:lineId,state,message,detail:'Check the product',matched:false});
+   data={items,quotes,lines,matches,matchRevision:'m'+saves,comparison:null,review:[
+    {quoteId:'a',supplier:'Alpha',totalItems:12,matched:linked?12:11,entries:linked?[]:[entry('a2','i2','check_match','Check possible match')]},
+    {quoteId:'b',supplier:'Beta',totalItems:12,matched:0,entries:[entry('b1','i1','conflict','Check possible match')]}]};
+  }
   await route.fulfill({json:{success:true,data}});
  });
  await page.goto(origin+'/quotation-review');
- const supplier=page.getByLabel('Supplier to review');
- await supplier.selectOption('a');
- await page.getByRole('button',{name:'Review supplier prices'}).click();
- await page.getByText('Alpha cannot cover every item',{exact:false}).waitFor();
- const panel=page.locator('.comparison-exceptions');
- await panel.locator('summary').click();
- assert.equal(await panel.getByText('Other supplier conflict',{exact:false}).count(),0);
- await panel.getByLabel('Show all suppliers').check();
- await panel.getByText('Thread size differs',{exact:false}).waitFor();
- const other=panel.getByRole('button',{name:'Match Other supplier conflict'});
- await other.press('ArrowUp');
+ await page.getByText('11 of 12 items matched',{exact:false}).waitFor();
+ const alpha=page.locator('.supplier-review-supplier').filter({hasText:'Alpha'});
+ await alpha.getByRole('button',{name:'Review'}).click();
+ const nozzle=alpha.getByRole('button',{name:'Match Quoted nozzle'});
+ await nozzle.press('ArrowUp');
  const list=page.getByRole('listbox',{name:'Available original items'});
  await list.waitFor();
- assert.equal(await list.getByRole('option').count(),11);
- assert.ok(await list.evaluate(node=>node.scrollHeight>node.clientHeight));
- await page.waitForFunction(()=>document.querySelector('.comparison-match-menu ul')?.scrollTop>0);
+ // Items already offered by this supplier are not offered twice; the unassigned nozzle item remains.
+ assert.equal(await list.getByRole('option',{name:/Nozzle/}).count(),1);
  const search=page.getByRole('combobox',{name:'Search original items'});
  await search.press('Escape');
  await list.waitFor({state:'hidden'});
- assert.ok(await other.evaluate(node=>document.activeElement===node));
- await panel.getByLabel('Show all suppliers').uncheck();
-
- const nozzle=panel.getByRole('button',{name:'Match Quoted nozzle'});
+ assert.ok(await nozzle.evaluate(node=>document.activeElement===node));
  await nozzle.click();
- await list.waitFor();
- assert.equal(await list.getByRole('option').count(),1);
- await page.getByRole('heading',{name:'Compare & price'}).click();
- await list.waitFor({state:'hidden'});
- await nozzle.click();
- await search.fill('673901');
- assert.equal(await list.getByRole('option',{name:/Nozzle/}).count(),1);
  await search.fill('NX102');
  await search.press('ArrowDown');
  await search.press('Enter');
  await list.waitFor({state:'hidden'});
- assert.equal(await page.getByText('Alpha cannot cover every item',{exact:false}).count(),0);
  assert.equal(saves,0);
- assert.equal(previews,1);
-
- const save=panel.getByRole('button',{name:'Save & Continue'});
+ assert.equal(await page.getByText('Saved',{exact:false}).count(),0);
+ const save=alpha.getByRole('button',{name:'Save selection'});
  await save.evaluate(button=>{button.click();button.click()});
- await page.getByText('Alpha selected. Review the item prices',{exact:false}).waitFor();
+ await page.getByText('Saved. Supplier review and prices are up to date.').waitFor();
+ await page.getByText('All 12 items ready',{exact:false}).waitFor();
  assert.equal(saves,1);
- assert.equal(previews,3);
- assert.equal(await supplier.inputValue(),'a');
- await panel.getByRole('button',{name:'Continue with Alpha'}).waitFor();
+ assert.equal(matches.find(m=>m.quotationLineId==='a2').requisitionItemId,'i2');
  assert.equal(matches.find(m=>m.quotationLineId==='b1').status,'conflict');
-
- await panel.getByLabel('Show all offers').check();
- await panel.getByRole('button',{name:'Match Alpha product 1',exact:true}).click();
- assert.equal(await list.getByRole('option',{name:'1 · Requested product 1',exact:true}).getAttribute('aria-selected'),'true');
- await list.getByRole('option',{name:'Unassign item'}).click();
- await nozzle.click();
- await list.getByRole('option',{name:'1 · Requested product 1',exact:true}).waitFor();
- assert.equal(await list.getByRole('option',{name:/Nozzle/}).getAttribute('aria-selected'),'true');
+ await page.reload();
+ await page.getByText('All 12 items ready',{exact:false}).waitFor();
  assert.equal(saves,1);
- assert.equal(previews,3);
  assert.deepEqual(runtimeErrors,[]);
- console.log('Isolated browser check passed for preferred-supplier continuation, assignment filtering, search and keyboard controls.');
+ console.log('Isolated browser check passed for supplier review search, keyboard controls, saved selection and reload.');
 }finally{
  await browser?.close();
  await server.close();
