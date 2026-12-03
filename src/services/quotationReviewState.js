@@ -31,7 +31,7 @@ export function rowValidationErrors(row, defaultCurrency) {
  const manuallyEntered=row.sourceEvidence==='Manual quotation product';
  const priced=manuallyEntered||hasPricing(row)||row.quoteStatus==='Quoted'||row.quoteStatus==='Alternative';
  if(priced&&!row.uom?.trim()&&row.reviewConfirmed!==true)errors.push('Unit is missing');
- if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Enter a three-letter currency code');
+ if(priced&&!/^[A-Z]{3}$/.test(row.currency||defaultCurrency||''))errors.push('Select a currency');
  if(quantity===null||quantity<=0n||!/^\d+(?:\.\d{1,3})?$/.test(row.quantity||''))errors.push('Quantity must be positive with at most three decimal places');
  if(priced&&price===null)errors.push('Enter a valid unit price');
  const unprintedText=directPriceSource(row);
@@ -111,31 +111,58 @@ const requiredTemplateFieldPresent=(warning,draft)=>{
   }
   if(/Printed (?:subtotal|grand total).*differs/i.test(message)){
     if(draft.lines?.some(row=>rowValidationErrors(row,draft.defaultCurrency).length)||financialIssues(draft).length)return false;
-    const subtotal=draft.lines?.filter(row=>!nonOfferStatus(row.quoteStatus))
-      .reduce((sum,row)=>sum+(money(row.statedLineTotal)??money(calculatedLineTotal(row))??0n),0n);
-    return subtotal!=null&&(!draft.printedTotals?.subtotal||subtotal===money(draft.printedTotals.subtotal));
+    return subtotalReachable(draft);
   }
+  if(warning.sourceOrder!=null&&/\bhas a missing or invalid\b/i.test(message)){
+    const row=draft.lines?.find(line=>line.sourceOrder===warning.sourceOrder);
+    return Boolean(row&&!rowValidationErrors(row,draft.defaultCurrency).length);
+  }
+  if(/currency is required/i.test(message))return /^[A-Z]{3}$/.test(draft.defaultCurrency||'');
   const cell=message.match(/Supplier Quotation!([FGHJKL])(\d+):/i);
   if(!cell)return false;
   const row=draft.lines?.find(line=>line.sourceOrder===Number(cell[2])-9);
   const value=row&&({F:row.description,G:row.quantity,H:row.uom,J:row.unitPrice,
     K:row.lineDiscount,L:row.statedLineTotal})[cell[1].toUpperCase()];
-  return Boolean(value!=null&&String(value).trim()!==''&&row&&!rowValidationErrors(row,draft.defaultCurrency).length);
+  const confirmedAbsent=cell[1].toUpperCase()==='H'&&row?.reviewConfirmed===true;
+  return Boolean((confirmedAbsent||value!=null&&String(value).trim()!=='')&&row&&!rowValidationErrors(row,draft.defaultCurrency).length);
 };
-export function financialIssues(draft){
+export function financialDifferences(draft){
  if(!draft)return [];
- const issues=[];
+ const found=[];
+ const accepted=item=>item.accept&&(draft.resolvedWarnings||[]).some(w=>w.action==='acknowledged'&&w.code===item.code&&w.message===item.accept);
  for(const row of draft.lines||[]){
   if(nonOfferStatus(row.quoteStatus))continue;
   const p=money(row.unitPrice),q=money(row.quantity),printed=money(row.statedLineTotal);
   if(p===null||q===null||printed===null)continue;
   const calculated=(p*q+5000n)/10000n-(money(row.lineDiscount)||0n),difference=calculated>printed?calculated-printed:printed-calculated;
-  if(difference>(q*50n+5000n)/10000n)issues.push(`Line ${row.sourceOrder}: printed ${row.currency||draft.defaultCurrency||''} ${fmt(printed)}; calculated ${fmt(calculated)}; difference ${fmt(difference)}. Check quantity, unit price, discount and line total.`);
+  if(difference>(q*50n+5000n)/10000n)found.push({code:'LINE_TOTAL_MISMATCH',sourceOrder:row.sourceOrder,field:'statedLineTotal',
+   accept:`Accepted difference: line ${row.sourceOrder} printed ${fmt(printed)}; calculated ${fmt(calculated)}`,
+   message:`Line ${row.sourceOrder}: printed ${row.currency||draft.defaultCurrency||''} ${fmt(printed)}; calculated ${fmt(calculated)}; difference ${fmt(difference)}. Check quantity, unit price, discount and line total.`});
  }
- for(const [index,charge] of (draft.charges||[]).entries())if(money(charge.amount)===null)issues.push(`Charge ${index+1} (${charge.kind}) has no amount. Enter the printed amount or remove the unsupported charge.`);
+ for(const [index,charge] of (draft.charges||[]).entries())if(money(charge.amount)===null)found.push({code:'MISSING_CHARGE',chargeIndex:index,field:'amount',
+  message:`Charge ${index+1} (${charge.kind}) has no amount. Enter the printed amount or remove the unsupported charge.`});
  const calculated=totals(draft);
- for(const [currency,printed] of Object.entries(draft.statedTotals||{}))if(money(printed)!==money(calculated[currency]))issues.push(`Printed ${currency} total ${printed}; calculated ${calculated[currency]||'unavailable'}. Check item totals, freight, tax and discounts.`);
- return issues;
+ for(const [currency,printed] of Object.entries(draft.statedTotals||{})){
+  if(printed==null||printed===''||money(printed)===money(calculated[currency]))continue;
+  const comparable=money(printed)!==null&&calculated[currency]!=null;
+  found.push({code:'DOCUMENT_TOTAL_MISMATCH',sourceOrder:null,currency,field:'statedTotal',
+   ...(comparable?{accept:`Accepted difference: total ${currency} printed ${fmt(money(printed))}; calculated ${calculated[currency]}`}:{}),
+   message:`Printed ${currency} total ${printed}; calculated ${calculated[currency]||'unavailable'}. Check item totals, freight, tax and discounts.`});
+ }
+ return found.filter(item=>!accepted(item));
+}
+export const financialIssues=draft=>financialDifferences(draft).map(item=>item.message);
+// A printed subtotal may include charges listed inside the item table.
+function subtotalReachable(draft){
+ const target=money(draft.printedTotals?.subtotal);
+ if(!draft.printedTotals?.subtotal)return true;
+ let sums=new Set([(draft.lines||[]).filter(row=>!nonOfferStatus(row.quoteStatus))
+  .reduce((sum,row)=>sum+(money(row.statedLineTotal)??money(calculatedLineTotal(row))??0n),0n)]);
+ for(const charge of (draft.charges||[]).filter(c=>!['tax','discount'].includes(c.kind)).slice(0,12)){
+  const value=money(charge.amount);
+  if(value!==null)sums=new Set([...sums,...[...sums].map(sum=>sum+value)]);
+ }
+ return target!==null&&sums.has(target);
 }
 export function activeWarnings(draft,supplierName=draft?.supplierName,attachedRequisitionId=null){
  if(!draft)return [];
@@ -145,6 +172,7 @@ export function activeWarnings(draft,supplierName=draft?.supplierName,attachedRe
  return (draft.warnings||[]).filter(w=>{
    if(attachedRequisitionId&&!printedRfqMismatch&&/Against RFQ is required/i.test(w.message||''))return false;
    if(requiredTemplateFieldPresent(w,draft))return false;
+   if(supplierName?.trim()&&/Supplier Quotation!B2: Supplier is required/i.test(w.message||''))return false;
   if(w.code==='MISSING_TOTAL')return !draft.sourceKind&&!draft.printedTotals?.total&&!draft.statedTotals?.[draft.defaultCurrency];
   if(w.code==='FINANCIAL_REVIEW')return financialIssues(draft).length>0;
   if(w.code==='LINE_REVIEW'&&w.sourceOrder!=null){

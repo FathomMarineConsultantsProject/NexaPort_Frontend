@@ -85,8 +85,10 @@ function Conversion({id,onActivity}) {
   const [file,setFile] = useState(incoming?.sourceFile || null);
   const [tab,setTab] = useState(incoming?.sourceEmail ? 'email' : 'upload');
   const [target,setTarget] = useState(incoming?.target === 'quotation' ? 'quotation' : 'request');
-  const [instruction,setInstruction] = useState('');
-  const [correcting,setCorrecting] = useState(false);
+  const [editing,setEditing] = useState(false);
+  const [dirty,setDirty] = useState(false);
+  const [saveState,setSaveState] = useState({});
+  const [focus,setFocus] = useState(null);
   const [email,setEmail] = useState(incoming?.sourceEmail || '');
   const [error,setError] = useState('');
   const [busy,setBusy] = useState('');
@@ -123,7 +125,7 @@ function Conversion({id,onActivity}) {
     sending.current=true;
     setBusy('convert');
     setError('');
-    const body = record?.draft ? instruction.trim() || (local ? last?.instruction : '') : '';
+    const body = record?.draft && local ? last?.instruction || '' : '';
     const sourceFile = !record?.filename && tab==='upload' ? file : null;
     const sourceEmail = !record?.filename && tab==='email' ? email : '';
     const prior = lastSubmission.current;
@@ -140,7 +142,7 @@ function Conversion({id,onActivity}) {
       setRecord(updated);
       lastSubmission.current=null;
       if (updated.turns.at(-1)?.status==='converted') {
-        setInstruction('');setCorrecting(false);setOptions(null);setRequisition(returnRequisitionId || '');
+        setEditing(false);setDirty(false);setOptions(null);setRequisition(returnRequisitionId || '');
       }
       if (updated.filename) {setFile(null);setEmail('');}
       if (!id) navigate(page+'/'+updated.id,{replace:true,state:incoming});
@@ -148,10 +150,47 @@ function Conversion({id,onActivity}) {
     finally {sending.current=false;setBusy('');}
   }
 
+  function edit(target) {
+    setEditing(true);setSaveState({});setError('');setFocus(target);
+  }
+  function closeEditor() {
+    if (dirty && !window.confirm('Discard your unsaved changes?')) return;
+    setEditing(false);setDirty(false);setSaveState({});setFocus(null);
+  }
+  async function reload() {
+    try {
+      setRecord((await api.get(path)).data.data);
+      setEditing(false);setDirty(false);setSaveState({});setOptions(null);
+    } catch (cause) {setSaveState({error:errorText(cause)});}
+  }
+  // Saving never calls a model. A failed save leaves the editor and its values untouched.
+  async function saveDraft(draft) {
+    if (sending.current) return;
+    sending.current=true;setBusy('save');setSaveState({saving:true});setError('');
+    try {
+      const {data:{data:updated}}=await api.put(path+'/draft',{revisionId:record.revisionId,draft});
+      if (!mounted.current) return;
+      setRecord(updated);setDirty(false);setSaveState({saved:true});setOptions(null);setFocus(null);
+      onActivity();
+    } catch (cause) {
+      const stale=cause.response?.data?.code==='STALE_CONVERSION';
+      setSaveState({error:errorText(cause),stale,reload});
+    } finally {sending.current=false;setBusy('');}
+  }
+  async function manualDraft() {
+    setBusy('manual');setError('');
+    try {
+      const {data:{data:updated}}=await api.post(path+'/manual-draft',{target,requestId:crypto.randomUUID()});
+      setRecord(updated);setEditing(true);setSaveState({});onActivity();
+    } catch (cause) {setError(errorText(cause));}
+    finally {setBusy('');}
+  }
+
   async function download(resource) {
     setBusy(resource);setError('');
     try {
-      const response=await api.get(path+'/download/'+resource,{responseType:'blob'});
+      const response=await api.get(path+'/download/'+resource,{responseType:'blob',
+        params:resource==='workbook' ? {revision:record.revisionId} : undefined});
       const url=URL.createObjectURL(response.data);
       const link=document.createElement('a');
       link.href=url;
@@ -159,7 +198,11 @@ function Conversion({id,onActivity}) {
         record.draft.target==='request' ? 'NexaPort_RFQ_Request.xlsx' : 'NexaPort_Supplier_Quotation.xlsx';
       link.click();
       setTimeout(()=>URL.revokeObjectURL(url),1000);
-    } catch (cause) {setError(errorText(cause));}
+    } catch (cause) {
+      // Blob requests deliver the server's explanation as a blob.
+      const detail=cause.response?.data instanceof Blob ? await cause.response.data.text().then(JSON.parse).catch(()=>null) : null;
+      setError(detail?.message || errorText(cause));
+    }
     finally {setBusy('');}
   }
   async function handoff() {
@@ -171,11 +214,18 @@ function Conversion({id,onActivity}) {
       }
       const payload={revisionId:record.revisionId,requisitionId:record.draft.target==='request' ? returnRequisitionId || undefined : requisition || undefined};
       let destination;
-      try {({data:{data:destination}}=await api.post(path+'/handoff',payload));}
-      catch (cause) {
-        if (cause.response?.data?.code!=='REQUISITION_ITEMS_EXIST' ||
-            !window.confirm('This requisition already has items. Replace its current items with the converted draft?')) throw cause;
-        ({data:{data:destination}}=await api.post(path+'/handoff',{...payload,confirmReplaceItems:true}));
+      const confirmations={
+        REQUISITION_ITEMS_EXIST:['This requisition already has items. Replace its current items with the converted draft?',{confirmReplaceItems:true}],
+        DRAFT_EDITED:['The manual draft opened earlier was edited separately. Keep it and create a separate copy from this conversion?',{createCopy:true}],
+      };
+      let request=payload;
+      while (!destination) {
+        try {({data:{data:destination}}=await api.post(path+'/handoff',request));}
+        catch (cause) {
+          const [question,answer]=confirmations[cause.response?.data?.code] || [];
+          if (!question || Object.keys(answer).some(key=>request[key]) || !window.confirm(question)) throw cause;
+          request={...request,...answer};
+        }
       }
       if (mounted.current) navigate('/procurement/requisitions/'+destination.requisitionId+
         (destination.quoteId ? '?draftQuote='+destination.quoteId+'#received-quotations' : ''));
@@ -198,13 +248,9 @@ function Conversion({id,onActivity}) {
     </div>}
     {id && !record ? !error && <p role="status">Loading conversion…</p> :
       record?.draft ? <ConversionResult record={record} targetName={targets[record.draft.target]} busy={busy} options={options} requisition={requisition}
-        setRequisition={setRequisition} onHandoff={handoff} onDownload={download} onChooseNextFile={chooseNextFile} correcting={correcting} onCorrection={()=>setCorrecting(!correcting)}>
-        <form className="cv-stack" onSubmit={e=>{e.preventDefault();void send();}}>
-          <label>Correction or question<textarea autoFocus rows={3} maxLength={4000} value={instruction} disabled={locked}
-            onChange={e=>setInstruction(e.target.value)}/></label>
-          <div><button className="cv-primary" disabled={!instruction.trim() || locked}>{busy==='convert' ? 'Applying correction…' : 'Send correction'}</button></div>
-        </form>
-      </ConversionResult> :
+        setRequisition={setRequisition} onHandoff={handoff} onDownload={download} onChooseNextFile={chooseNextFile}
+        editing={editing || !record.draft.lines.length} dirty={dirty} saveState={saveState} onEdit={edit} onSave={saveDraft}
+        onCancel={closeEditor} onDirty={setDirty} focus={focus}/> :
       <form className="cv-card cv-stack" aria-busy={busy==='convert'} onSubmit={e=>{e.preventDefault();void send();}}>
         {persisted ? <div className="cv-heading"><span>Saved source</span><h2>{record.sourceTitle || record.filename}</h2></div> :
           <SourceInput tab={tab} setTab={setTab} file={file} setFile={setFile} email={email} setEmail={setEmail} disabled={locked} onError={setError}/>}
@@ -212,6 +258,8 @@ function Conversion({id,onActivity}) {
           {Object.entries(targets).map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>
           <button className="cv-primary" type="submit" disabled={locked || !canConvert}>{busy==='convert' ? 'Preparing workbook…' : 'Convert'}<ArrowRight/></button>
         </div>
+        {persisted && <div className="cv-recovery-actions"><button type="button" disabled={locked} onClick={manualDraft}>Start an editable draft</button>
+          <small>Enter the items yourself beside the saved source. No model is called.</small></div>}
       </form>}
     {record?.turns.length>0 && <ProcessingDetails record={record} busy={busy} download={download}/>}
   </section>;
