@@ -4,7 +4,7 @@ import {difference,foreignRates,rateRow,validRate} from './pricingDisplay';
 const message=error=>error.response?.data?.message||error.message||'The rate could not be checked';
 
 // onPreview(record, change) resolves the effect of a rate; onSave(record, change, effect) applies it.
-function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
+function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel,saveNote}){
  const row=rateRow(record);
  const [editing,setEditing]=useState(false),[value,setValue]=useState(''),[reset,setReset]=useState(false);
  const [answer,setAnswer]=useState(null),[busy,setBusy]=useState(false),[saveError,setSaveError]=useState(''),[saved,setSaved]=useState(''),[kept,setKept]=useState('');
@@ -28,20 +28,20 @@ function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
  };
  const typed=editing&&value!==''&&!validRate(value);
  return <div className="fx-rate" data-currency={row.to==='AUD'?row.from:row.to}>
-  <div className="fx-rate-head">
-   {editing?<label className="fx-rate-inline"><span>1 {row.from} =</span><input aria-label={row.editLabel} inputMode="decimal" autoFocus value={value} disabled={busy} onChange={event=>{setValue(event.target.value.trim());setSaveError('')}}/><span>{row.to}</span></label>
-    :<strong className="fx-rate-used">{row.used}</strong>}
-   {canEdit&&!editing&&!reset&&<button type="button" className="fx-rate-edit" aria-label={`Edit rate for ${row.from} to ${row.to}`} onClick={()=>{setEditing(true);setValue(row.value);setSaved('')}}>Edit rate</button>}
-   {canEdit&&!editing&&!reset&&record.override&&<button type="button" onClick={()=>{setReset(true);setSaved('')}}>Reset to automatic</button>}
-   {saved&&!editing&&!reset&&<small role="status">{saved}</small>}
-  </div>
   <dl>
    <div><dt>Published rate</dt><dd>{row.published}</dd></div>
-   <div><dt>Automatic deduction</dt><dd>{row.deduction}</dd></div>
-   <div><dt>Example</dt><dd>{row.example}</dd></div>
-   <div><dt>Source</dt><dd>{row.status} · {row.date?'published '+row.date:'no published date'}{row.stale?' (out of date)':''}</dd></div>
+   <div><dt>Automatic adjustment</dt><dd>{row.adjustment}</dd></div>
+   <div><dt>Rate used</dt><dd><strong className="fx-rate-used">{row.used}</strong></dd></div>
+   <div><dt>Source</dt><dd>{row.source} · {row.date?'published '+row.date:'no published date'}{row.stale?' (out of date)':''}</dd></div>
   </dl>
-  {row.blocked&&<p className="intake-warning" role="status">Automatic conversion is blocked. {canEdit?'Enter a positive rate.':'An administrator must enter a rate.'}</p>}
+  <p className={row.manual?'fx-rate-status fx-rate-manual':'fx-rate-status'}>{row.status}</p>
+  {editing&&<label className="fx-rate-inline"><span>1 {row.from} buys</span><input aria-label={row.editLabel} inputMode="decimal" autoFocus value={value} disabled={busy} onChange={event=>{setValue(event.target.value.trim());setSaveError('')}}/><span>{row.to}</span></label>}
+  {(canEdit&&!editing&&!reset||saved&&!editing&&!reset)&&<div className="fx-rate-actions">
+   {canEdit&&<button type="button" className="fx-rate-edit" aria-label={`Edit rate for ${row.from} to ${row.to}`} onClick={()=>{setEditing(true);setValue(row.value);setSaved('')}}>Edit rate</button>}
+   {canEdit&&<button type="button" disabled={!record.override} title={record.override?undefined:'The automatic rate is already in use'} onClick={()=>{setReset(true);setSaved('')}}>Reset to automatic</button>}
+   {saved&&<small role="status">{saved}</small>}
+  </div>}
+  {row.blocked&&<p className="intake-warning" role="status">Automatic conversion is blocked. {canEdit?'Enter a positive rate.':''}</p>}
   {canEdit&&(editing||reset)&&<div className="fx-rate-editor">
    {reset&&<p>Reset to the automatic rate: the latest published figure less the default deduction.</p>}
    {typed&&<p className="intake-error" role="alert">Enter a number greater than zero.</p>}
@@ -52,6 +52,7 @@ function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
     {current.client&&<p>Client quotation total: {current.target} {current.client.before} → <strong>{current.target} {current.client.after}</strong></p>}
     {current.cheaper&&<p>{current.cheaper.suppliers.join(' + ')} would now be cheaper at {current.target} {current.cheaper.total}.</p>}
     {current.blocker&&<p className="intake-warning">{current.blocker}</p>}
+    {saveNote&&<p className="intake-warning">{saveNote}</p>}
     {current.rankingChanged&&<label className="supplier-review-check"><input type="checkbox" checked={keep} disabled={busy} onChange={event=>setKept(event.target.checked?requestKey:'')}/> This rate changes the supplier ranking. Keep my selected suppliers.</label>}
    </div>}
    {error&&<p className="intake-error" role="alert">{error}</p>}
@@ -62,10 +63,10 @@ function RateRow({record,canEdit,onPreview,onSave,saveLabel,savedLabel}){
  </div>;
 }
 
-export default function ExchangeRates({rates,canEdit,lockReason,onPreview,onSave,saveLabel='Save rate',savedLabel='Saved',note}){
+export default function ExchangeRates({rates,canEdit,lockReason,onPreview,onSave,saveLabel='Save rate',savedLabel='Saved',note,saveNote}){
  const shown=foreignRates(rates);
  if(!shown.length)return null;
  return <section className="fx-rates" aria-label="Exchange rates"><h3>Exchange rates</h3>{note&&<p>{note}</p>}{!canEdit&&lockReason&&<p className="fx-rates-lock" role="note">{lockReason}</p>}
-  {shown.map(record=><RateRow key={record.base+record.quote} record={record} canEdit={canEdit} onPreview={onPreview} onSave={onSave} saveLabel={saveLabel} savedLabel={savedLabel}/>)}
+  {shown.map(record=><RateRow key={record.base+record.quote} record={record} canEdit={canEdit} onPreview={onPreview} onSave={onSave} saveLabel={saveLabel} savedLabel={savedLabel} saveNote={saveNote}/>)}
  </section>;
 }

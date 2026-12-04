@@ -11,7 +11,7 @@ import {saveManualOffer} from '../services/quotationOfferEntry';
 import {procurementTestMode,saveTestDraft} from './procurementTestDraft';
 import CurrencySelect from '../components/CurrencySelect.jsx';
 import ExchangeRates from './ExchangeRates';
-import {rateLock,withRate} from './pricingDisplay';
+import {rateLock,repriceNote,withRate} from './pricingDisplay';
 const err=e=>e.response?.data?.message||e.message||'Comparison unavailable';
 const statusLabel=m=>ignored(m)?'Ignored for draft':m.status==='matched'?(m.method==='automatic'?'Automatically matched':'Matched after review'):m.status==='extra'?'Confirmed extra':m.status==='alternative'?'Alternative':'Needs review';
 const analysisApi={getComparison,getComparisonRates,previewComparison,saveComparisonMatches};
@@ -263,7 +263,7 @@ export default function QuotationComparison({requisitionId,itemsRevision,itemCou
  {open&&data&&supplierQuotes.length>0&&<>
  {data.comparison&&<div className="received-summary" role="status"><strong>Finalized comparison · revision {data.comparison.revision_number}</strong><span>{savedSupplierNames.length===1?'Complete single supplier':'Supplier split'} · {savedSupplierNames.join(', ')}</span><span>Items: {savedAllocation.filter(a=>a.status==='covered').length}/{data.items.length}</span><span>Total estimated landed cost: {data.comparison.target_currency} {data.comparison.totals_json?.grandTotal}</span></div>}
  {(preview||data.comparison)&&<ExchangeRates rates={rates} canEdit={!ratesLocked} lockReason={ratesLocked} onPreview={savedRates?previewSavedRate:previewRate} onSave={savedRates?saveSavedRate:applyDraftRate}
-   saveLabel={savedRates?'Save rate':'Use this rate'} savedLabel={savedRates?'Saved':'Applied. It is saved when you finalize the comparison.'}/>}
+   saveNote={savedRates?repriceNote(quoteRevisions,data.comparison.id):''} saveLabel={savedRates?'Save rate':'Use this rate'} savedLabel={savedRates?'Saved':'Applied. It is saved when you finalize the comparison.'}/>}
  <SupplierReview review={reviewRows} single={oneSupplier} openKey={openReview} onToggle={setOpenReview} panel={panel}/>
  {preview&&<>
   <PriceTable workspace={shown} preview={preview} currency={currency} single={oneSupplier} busy={busy} onChoose={chooseOffer} onReview={openFor}/>

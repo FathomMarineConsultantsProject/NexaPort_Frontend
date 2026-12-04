@@ -14,15 +14,16 @@ const exampleAmount = value => {
 };
 const inverse = value => trimRate((1/Number(value)).toFixed(6));
 
-// At least four decimals, so 0.63 reads as 0.6300; longer rates keep every saved digit.
-const shownRate = value => {const [whole,decimals='']=trimRate(value).split('.');return `${whole}.${decimals.padEnd(4,'0')}`};
+// At least five decimals, so 0.63 reads as 0.63000; longer rates keep every saved digit.
+const shownRate = value => {const [whole,decimals='']=trimRate(value).split('.');return `${whole}.${decimals.padEnd(5,'0')}`};
 
 export function rateRow(record) {
   const aud=isAudPair(record);
   const from=aud?'AUD':record.base,to=aud?(record.base==='AUD'?record.quote:record.base):record.quote;
   const quoted=value=>value?`1 ${from} = ${shownRate(value)} ${to}`:'Not available';
-  const status=record.override?'Manual rate':'Automatic rate';
-  const base={key:record.base,from,to,aud,status,date:record.effectiveDate||null,stale:Boolean(record.stale),editLabel:`1 ${from} buys ___ ${to}`};
+  const status=!record.override?'Automatic rate':aud?'Manual rate · automatic adjustment paused':'Manual rate';
+  const source=!record.provider||record.provider==='manual'?'No published source':record.provider;
+  const base={key:record.base,from,to,aud,status,source,manual:Boolean(record.override),date:record.effectiveDate||null,stale:Boolean(record.stale),editLabel:`1 ${from} buys ___ ${to}`};
   // A comparison saved before the AUD rule stored only the supplier-to-AUD multiplier.
   const legacy=aud&&!record.pair;
   const used=legacy?(record.rate?(record.base==='AUD'?record.rate:inverse(record.rate)):null):aud?record.pair.effectiveRate:record.rate;
@@ -30,7 +31,8 @@ export function rateRow(record) {
   const hundred=used&&aud?exampleAmount(Number(used)*100):null;
   return {...base,legacy,value:used?trimRate(used):'',
     published:legacy?'Not recorded':published?quoted(published):'Not available',
-    deduction:legacy?'None: saved before the 0.03 deduction':aud?`0.0300 ${to} per AUD`:'None for this currency pair',
+    adjustment:legacy?'None: saved before the 0.03 deduction':!aud?'None for this currency pair':record.override?'Paused: not applied to a manual rate'
+      :`−${shownRate(record.pair.deduction||'0.03')} ${to} per AUD`,
     used:used?quoted(used):'No rate: the default rate is not positive',
     example:!used?'Not available':aud?`${to} ${hundred} = AUD 100`:`${from} 100 = ${to} ${exampleAmount(Number(used)*100)}`,
     blocked:!used};
@@ -43,7 +45,14 @@ export function rateLock({canOverride,revisions,comparisonId,testMode}) {
   if (accepted) return `Locked: the client accepted quotation revision ${accepted.revision_number} at these saved rates. Accepted prices are never recalculated.`;
   if (issued[0]) return `Locked: quotation revision ${issued[0].revision_number} has been issued at these saved rates.`;
   if (testMode) return 'Rates cannot be edited in local test mode.';
-  return canOverride?'':'Only an administrator (Super Admin) can edit exchange rates. Ask one to change a rate before the quotation is issued.';
+  return canOverride?'':'You do not have permission to edit exchange rates on this requisition.';
+}
+
+// Said before saving a rate when a saved, unissued quotation was priced from the same comparison.
+export function repriceNote(revisions,comparisonId) {
+  const latest=revisions?.[0];
+  if (!comparisonId||!latest||latest.status==='issued'||latest.comparison_revision_id!==comparisonId) return '';
+  return `Saved quotation revision ${latest.revision_number} (${latest.status}) keeps the old rate. After saving, prepare a revised draft and approve it again before issue.`;
 }
 
 // A rate typed before finalization; the server recalculates every figure from it.
