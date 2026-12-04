@@ -7,7 +7,9 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "eslint .",
-    "test": "node --test",
+    "test": "node --test \"test/**/*.test.js\"",
+    "test:contract": "node --test \"test-contract/**/*.test.js\"",
+    "test:browser": "node test/quotation-review.browser.mjs && node test/paste-recovery.browser.mjs && node test/conversionUi.local.mjs && node test/pilot-ui-acceptance.mjs",
     "test:shipyard": "node --test test/shipyardProfile.test.js",
     "preview": "vite preview"
   },
@@ -33,6 +35,7 @@
     "eslint-plugin-react-hooks": "^7.1.1",
     "eslint-plugin-react-refresh": "^0.5.2",
     "globals": "^17.6.0",
+    "playwright": "^1.65.1",
     "vite": "^8.0.12"
   }
 }

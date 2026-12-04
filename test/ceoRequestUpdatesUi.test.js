@@ -64,16 +64,13 @@ test("both edit surfaces omit hidden fields, retain canonical selection and offe
   }
 });
 
-test("Others remains API Other, and Dry Dock Specification Reviews remains canonically seeded/searchable", async () => {
+test("Others remains API Other, and Dry Dock Specification Reviews stays searchable", async () => {
   const selector = await source("components/requests/InspectionCatalogueSelect.jsx");
   assert.match(selector, /<h3>Others<\/h3>/);
   assert.match(selector, /Search services, inspections or surveys/);
   assert.match(selector, /aria-label="Services Required"/);
   assert.match(selector, /vertical.name.*method.name/);
   const posting = await source("pages/PostServiceRequest.jsx"); assert.match(posting, /serviceType: "Other"/);
-  const sql = await readFile(new URL("../../NexaPort_Backend/sql/service_request_inspection_catalogue_001.sql", import.meta.url), "utf8");
-  assert.match(sql, /\('dry-dock', 'Dry Dock',/);
-  assert.match(sql, /\('dry-dock', 'dry-dock-specification-reviews', 'Dry Dock Specification Reviews',/);
 });
 
 test("successful AI generation updates an editable draft without submitting", async () => {

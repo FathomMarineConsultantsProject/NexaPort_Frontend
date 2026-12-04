@@ -9,7 +9,7 @@ const require=createRequire(import.meta.url);
 const vite=resolve(dirname(require.resolve('vite/package.json')),'bin/vite.js');
 const base='http://127.0.0.1:5192';
 const id='11111111-1111-4111-8111-111111111111';
-const server=spawn(process.execPath,[vite,'--host','127.0.0.1','--port','5192','--strictPort','--bypass-lock'],{
+const server=spawn(process.execPath,[vite,'--host','127.0.0.1','--port','5192','--strictPort'],{
   cwd:fileURLToPath(new URL('..',import.meta.url)),
   env:{...process.env,VITE_PROCUREMENT_CHAT_PILOT:'1',VITE_API_MODE:'local',VITE_LOCAL_API_BASE_URL:'http://127.0.0.1:5000/api'},
   stdio:['ignore','pipe','pipe'],windowsHide:true,

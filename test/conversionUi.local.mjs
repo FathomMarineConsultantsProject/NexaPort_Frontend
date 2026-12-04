@@ -8,7 +8,7 @@ import {fileURLToPath} from 'node:url';
 const port=5189,base=`http://127.0.0.1:${port}`;
 const require=createRequire(import.meta.url);
 const vite=resolve(dirname(require.resolve('vite/package.json')),'bin/vite.js');
-const server=spawn(process.execPath,[vite,'--host','127.0.0.1','--port',String(port),'--strictPort','--bypass-lock'],{
+const server=spawn(process.execPath,[vite,'--host','127.0.0.1','--port',String(port),'--strictPort'],{
   cwd:fileURLToPath(new URL('..',import.meta.url)),env:{...process.env,VITE_PROCUREMENT_CHAT_PILOT:'1',VITE_API_MODE:'local',VITE_LOCAL_API_BASE_URL:'http://127.0.0.1:5000/api'},stdio:['ignore','pipe','pipe'],windowsHide:true,
 });
 let serverOutput='';for(const stream of [server.stdout,server.stderr])stream.on('data',chunk=>{serverOutput+=String(chunk).slice(0,1000)});

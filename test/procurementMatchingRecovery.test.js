@@ -1,28 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
-import {resolve} from 'node:path';
-import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
-import {pdfLines} from '../src/workers/pdfTextRows.js';
 import {extractRequisition} from '../src/workers/requisitionNormalize.js';
 import {extractSupplierQuotation} from '../src/workers/quotationNormalize.js';
-import {proposeMatches} from '../../NexaPort_Backend/src/services/procurementItemMatching.js';
+import {proposeMatches} from './fixtures/backend-matcher/procurementItemMatching.js';
+import {offersFrom,pdfDocument,quotation,quotationPdf,requisitionItems,requisitionPdf} from './fixtures/documents.js';
 import {analyzeQuotationComparison} from '../src/pages/quotationAnalysis.js';
 import {testDraftRows} from '../src/pages/procurementTestDraft.js';
 import {createServer} from 'vite';
 import React from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 
-async function document(path){const task=pdfjs.getDocument({data:new Uint8Array(await readFile(path)),useSystemFonts:true}),pdf=await task.promise,blocks=[];for(let page=1;page<=pdf.numPages;page++)blocks.push(...pdfLines((await(await pdf.getPage(page)).getTextContent()).items,page));await task.destroy();return {fileType:'pdf',blocks,metadata:{pageCount:pdf.numPages}}}
-test('original 40 items and North Quay PDF match uniquely, including glove clips',async()=>{
- const original=extractRequisition(await document(resolve('..','CBRS00003138.pdf')));
- const quote=extractSupplierQuotation(await document(resolve('..','procurement_review_outputs/demo_supplier_quotes/Demo_Supplier_Beta_EUR.pdf')));
+test('40 requisition items are all present; 39 match automatically and the conflicting wire cloth waits for review',async()=>{
+ const original=extractRequisition(await pdfDocument(requisitionPdf()));
+ const quote=extractSupplierQuotation(await pdfDocument(quotationPdf(quotation(requisitionItems,{supplier:'Synthetic Quay (DEMO)',reference:'SQ-1',currency:'EUR'}))));
+ const numbers=requisitionItems.map(item=>item.number);
+ assert.deepEqual(original.items.map(item=>item.clientItemNumber),numbers);
+ assert.deepEqual(quote.lines.map(line=>line.clientItemNumber),numbers);
  const items=original.items.map(x=>({id:x.clientItemNumber,client_item_number:x.clientItemNumber,raw_json:x,corrections_json:{}}));
- const offers=quote.lines.map((x,i)=>({id:String(i+1),revision_id:'revision',client_item_number:x.clientItemNumber,description:x.description,impa_code:x.impaCode,maker_reference:x.makerReference,uom:x.uom}));
- const matches=proposeMatches(items,offers);
- assert.equal(quote.lines.length,40);assert.equal(matches.filter(x=>x.status==='matched').length,40);
- assert.equal(new Set(matches.map(x=>x.requisitionItemId)).size,40);
- assert.equal(quote.lines[33].makerReference,'0411-2987');assert.equal(matches[33].requisitionItemId,'34');
+ const matches=proposeMatches(items,offersFrom(quote));
+ const automatic=matches.filter(match=>match.status==='matched');
+ assert.equal(automatic.length,39);
+ assert.equal(new Set(automatic.map(match=>match.requisitionItemId)).size,39);
+ assert.ok(automatic.every(match=>match.quotationLineId===`quote-line-${match.requisitionItemId}`));
+ // Item 6's drawing says 10x10 mm while its notes say 10 mesh per inch. A buyer has to decide.
+ const held=matches[5];
+ assert.deepEqual([held.status,held.method,held.requisitionItemId,held.suggestedItemId],['uncertain','review',null,'6']);
+ assert.match(held.reason,/source fields disagree/);
+ assert.equal(quote.lines[33].makerReference,'0000-1234');assert.equal(matches[33].requisitionItemId,'34');
 });
 test('manual correction, undo, and ignored reason survive analysis save',async()=>{
  const base={items:[{id:'item-34'},{id:'item-33'}],quotes:[{quote_id:'quote',revision_id:'revision'}],lines:[{id:'line-34',revision_id:'revision'}],matches:[{quotationRevisionId:'revision',quotationLineId:'line-34',requisitionItemId:'item-33',status:'matched',reason:'Old wrong match',reviewed:true,method:'manual'}],matchRevision:'old'};
