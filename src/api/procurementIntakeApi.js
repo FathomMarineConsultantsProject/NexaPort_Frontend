@@ -65,6 +65,8 @@ export async function extractReceivedQuotation(id,file,aiReview=false){
  const form=new FormData();form.append('file',file);
  return (await axiosClient.post(`${path}/extract`,form,{headers:{'Content-Type':undefined,...(aiReview?{'X-Procurement-AI-Review':'1'}:{})},timeout:115000})).data.data;
 }
+export const getQuotationFallbackKit=async sourceFilename=>(await axiosClient.post(`${base}/quotation-fallback-kit`,{sourceFilename},{timeout:30000})).data.data;
+export const exportReviewedQuotation=async(id,payload)=>(await axiosClient.post(`${base}/${id}/received-quotations/export-workbook`,payload,{timeout:60000})).data.data;
 export const getReceivedQuotation=async(id,quoteId)=>(await axiosClient.get(`${base}/${id}/received-quotations/${quoteId}`)).data.data;
 export const deleteReceivedQuotation=async(id,quoteId)=>(await axiosClient.delete(`${base}/${id}/received-quotations/${quoteId}`)).data.data;
 export const saveExtractedQuotation=async(id,body,quoteId=null)=>(await axiosClient.post(quoteId?`${base}/${id}/received-quotations/${quoteId}/revisions`:`${base}/${id}/received-quotations/extracted`,body,{timeout:30000})).data.data;

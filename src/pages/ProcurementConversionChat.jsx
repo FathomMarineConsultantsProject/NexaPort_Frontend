@@ -4,6 +4,9 @@ import {ArrowLeft,ArrowRight,FileText,FolderOpen,History,Mail,Plus,Upload} from 
 import api from '../api/axiosClient.js';
 import {postConversionTurn} from '../api/procurementConversionUpload.js';
 import ConversionResult from './ConversionResult.jsx';
+import QuotationFallback from '../components/QuotationFallback.jsx';
+import {conversionHelp} from '../services/quotationFallback.js';
+import './ProcurementIntake.css';
 import './ProcurementConversionChat.css';
 
 const endpoint = '/procurement/conversion-chat';
@@ -234,6 +237,12 @@ function Conversion({id,onActivity}) {
   }
 
   const locked=Boolean(busy);
+  const help=conversionHelp(record,target);
+  const importCompleted=completed=>{
+    if(!completed.name.toLowerCase().endsWith('.xlsx')){setError('Upload the completed .xlsx import template.');return;}
+    if(dirty && !window.confirm('Discard your unsaved changes?'))return;
+    navigate(page,{state:{sourceFile:completed,target:'quotation',returnRequisitionId}});
+  };
   const persisted=Boolean(record?.filename);
   const canConvert=persisted || (tab==='upload' ? Boolean(file) : Boolean(email.trim()));
   return <section className="cv-main" aria-label="Document conversion">
@@ -261,6 +270,10 @@ function Conversion({id,onActivity}) {
         {persisted && <div className="cv-recovery-actions"><button type="button" disabled={locked} onClick={manualDraft}>Start an editable draft</button>
           <small>Enter the items yourself beside the saved source. No model is called.</small></div>}
       </form>}
+    {record?.draft?.aiPending && record.supportsQuotationRecovery && <div className="cv-recovery-actions">
+      <button type="button" disabled={locked||editing||retryCooling} onClick={()=>send(false)}>Retry AI analysis</button></div>}
+    {help && <QuotationFallback key={record.id+help.title} sourceName={record.filename} state={help} busy={locked}
+      onRetry={()=>send(false)} onManual={record.draft ? ()=>edit(null) : manualDraft} onUpload={importCompleted}/>}
     {record?.turns.length>0 && <ProcessingDetails record={record} busy={busy} download={download}/>}
   </section>;
 }

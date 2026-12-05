@@ -1,3 +1,4 @@
+import {classifySummaryLabel} from './summaryLabels.js';
 // Local editing of a converted draft. Saving sends the whole draft; nothing here calls a model.
 export const lineKeys = ['item','quoteStatus','impaCode','makerReference','buyerReference','description','details','quantity','uom',
   'packBasis','acceptableAlternative','unitPrice','lineDiscount','lineTotal','currency','leadTime','notes'];
@@ -105,7 +106,7 @@ export function calculatedTotal(line) {
 }
 
 const chargeKind = label => /freight|\bfrt\b|shipping|carriage|cartage/i.test(label) ? 'freight' : /deliver/i.test(label) ? 'delivery' :
-  /\b(?:gst|vat|tax)\b/i.test(label) ? 'tax' : /handling|pack/i.test(label) ? 'handling' : /discount/i.test(label) ? 'discount' : 'other';
+  /\b(?:gst|vat|tax)\b/i.test(label) && !['subtotal','total'].includes(classifySummaryLabel(label)) ? 'tax' : /handling|pack/i.test(label) ? 'handling' : /discount/i.test(label) ? 'discount' : 'other';
 
 export function moveToCharge(model,id) {
   const line = model.lines.find(item => item.stableLineId === id);

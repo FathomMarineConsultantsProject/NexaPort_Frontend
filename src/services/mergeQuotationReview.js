@@ -14,8 +14,46 @@ const chargeLabels = {
   handling: /\b(?:handling|packing)\b/i, other: /\b(?:charge|fee|certificate|certification|inspection)\b/i,
 };
 
+// Amounts the AI saw but could not confirm must reach the buyer even though they are not added.
+export function unconfirmedNotices(baseline, candidate) {
+  const seen = new Set((baseline.warnings || []).map(entry => entry.message));
+  return (candidate.warnings || []).filter(entry => entry.code === 'UNCONFIRMED_AMOUNT' && !seen.has(entry.message));
+}
+
+// A charge the review found but could not price joins the draft empty, which blocks completion.
+export function unpricedCharges(baseline, candidate) {
+  const listed = new Set((baseline.charges || []).map(charge => charge.kind));
+  return (candidate.charges || []).filter(charge => {
+    if (present(charge.amount) || !present(charge.sourceEvidence) || listed.has(charge.kind)) return false;
+    listed.add(charge.kind);
+    return true;
+  });
+}
+
+const words = value => String(value ?? '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const agrees = (a, b) => !present(a) || !present(b) || Number(a) === Number(b);
+const sameOffer = (a, b) => agrees(a.quantity, b.quantity) && agrees(a.unitPrice, b.unitPrice)
+  && ['makerReference', 'description'].some(key => words(a[key]) && words(a[key]) === words(b[key]));
+
+// Rows only the review found are added when it also accounts for every row already read,
+// so a partial reading is completed without duplicating or losing anything.
+export function missedRows(baseline, candidate) {
+  const unused = [...(candidate.lines || [])];
+  if (!baseline.lines.length || unused.length <= baseline.lines.length) return [];
+  for (const row of baseline.lines) {
+    const at = unused.findIndex(other => sameOffer(row, other));
+    if (at < 0) return [];
+    unused.splice(at, 1);
+  }
+  let order = Math.max(...baseline.lines.map(row => row.sourceOrder));
+  return unused.filter(row => row.sourceEvidence && present(row.description))
+    .map(row => ({...row, sourceOrder: ++order, stableLineId: undefined, reviewConfirmed: false, reviewStatus: 'needs_review'}));
+}
+
 export function mergeQuotationReview(baseline, candidate) {
   const merged = {...baseline};
+  const notices = unconfirmedNotices(baseline, candidate);
+  if (notices.length) merged.warnings = [...(baseline.warnings || []), ...notices];
   for (const field of fields) {
     if (!present(baseline[field]) && present(candidate[field])) merged[field] = candidate[field];
   }
@@ -41,6 +79,7 @@ export function mergeQuotationReview(baseline, candidate) {
   }
 
   merged.charges = [...(baseline.charges || [])];
+  merged.charges.push(...unpricedCharges(baseline, candidate));
   for (const charge of candidate.charges || []) {
     if (!present(charge.amount) || !present(charge.sourceEvidence) || !charge.sourcePage && !charge.sourceSheet) continue;
     if (!chargeLabels[charge.kind]?.test(charge.sourceEvidence) ||
@@ -76,6 +115,12 @@ export function mergeQuotationReview(baseline, candidate) {
       }
       return next;
     });
+    const added = missedRows(baseline, candidate);
+    if (added.length) {
+      merged.lines.push(...added);
+      merged.warnings = [...(merged.warnings || baseline.warnings || []), ...added.map(row => ({code: 'AI_ADDED_ROW',
+        sourceOrder: row.sourceOrder, message: 'AI analysis found this product. Check it against the original.'}))];
+    }
   }
   return merged;
 }

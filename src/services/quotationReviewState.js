@@ -50,13 +50,18 @@ export function rowValidationErrors(row, defaultCurrency) {
 }
 export const canConfirmRow=(row,currency)=>!rowValidationErrors(row,currency).length;
 export function totals(draft){const sums={};for(const r of draft?.lines||[]){if(nonOfferStatus(r.quoteStatus))continue;const p=money(r.unitPrice),q=money(r.quantity),c=r.currency||draft.defaultCurrency;if(p===null||q===null||!c)continue;const calculated=(p*q+5000n)/10000n-(money(r.lineDiscount)||0n),printed=money(r.statedLineTotal),difference=printed===null?0n:(calculated>printed?calculated-printed:printed-calculated),line=printed!==null&&difference<=(q*50n+5000n)/10000n?printed:calculated;sums[c]=(sums[c]||0n)+line;}for(const ch of draft?.charges||[]){const a=money(ch.amount),c=ch.currency||draft.defaultCurrency;if(a===null||!c)continue;sums[c]=(sums[c]||0n)+(ch.kind==='discount'?-a:a);}return Object.fromEntries(Object.entries(sums).map(([c,v])=>[c,fmt(v)]));}
-export const isFinancialWarning=code=>/^(?:LINE_TOTAL_MISMATCH|DOCUMENT_TOTAL_MISMATCH|SUBTOTAL_MISMATCH|TOTAL_MISMATCH|PRINTED_TAX_BREAKDOWN_MISMATCH|INVALID_DISCOUNT|NEGATIVE_TOTAL|MISSING_CHARGE|CHARGE_CLASSIFICATION_UNSUPPORTED)$/.test(code||'');
+export const isFinancialWarning=code=>/^(?:TAX_AMOUNT_REVIEW|LINE_TOTAL_MISMATCH|DOCUMENT_TOTAL_MISMATCH|SUBTOTAL_MISMATCH|TOTAL_MISMATCH|PRINTED_TAX_BREAKDOWN_MISMATCH|INVALID_DISCOUNT|NEGATIVE_TOTAL|MISSING_CHARGE|CHARGE_CLASSIFICATION_UNSUPPORTED)$/.test(code||'');
 export const isAdvisorySourceWarning=warning=>
-  ['SOURCE_REVIEW','FIELD_SOURCE_REVIEW','PRODUCT_EVIDENCE_REVIEW','SUPPLIER_ROLE_REVIEW','UNNUMBERED_TABLE_REVIEW'].includes(warning?.code)&&
+  ['SOURCE_REVIEW','FIELD_SOURCE_REVIEW','PRODUCT_EVIDENCE_REVIEW','SUPPLIER_ROLE_REVIEW','UNNUMBERED_TABLE_REVIEW','UNLABELLED_DESCRIPTION_REVIEW'].includes(warning?.code)&&
   !/\b(?:required|missing|invalid|must be|differs|conflict|unquoted|no.bid)\b/i.test(warning.message||'');
+// Notes the buyer settles by comparing with the original; missing values are blocked by their own checks.
+const CHECKED_BY_BUYER=['SOURCE_NOTE','AI_ADDED_ROW','UNCONFIRMED_AMOUNT','ADDITIONAL_CHARGE_NOTE','OCR_REVIEW','OCR_PAGE_UNREAD','LEGACY_DOC_REVIEW','UNREAD_PRODUCT_ROWS'];
 export function warningResolution(warning,draft){
  const rows=warning.sourceOrder!=null?draft.lines.filter(row=>row.sourceOrder===warning.sourceOrder):draft.lines;
  const message=warning.message||'';
+ // A doubt recorded in a completed import template is cleared by the buyer after checking it.
+ // Missing fields and amounts that disagree are still blocked by their own checks.
+ if(CHECKED_BY_BUYER.includes(warning.code))return {resolved:true,action:'acknowledged'};
  if(warning.field&&rows.length===1){
   const row=rows[0],field=({description:'description',quantity:'quantity',unit:'uom',uom:'uom',
     'unit price':'unitPrice',unitPrice:'unitPrice','line total':'statedLineTotal',lineTotal:'statedLineTotal',
@@ -119,7 +124,8 @@ const requiredTemplateFieldPresent=(warning,draft)=>{
   }
   if(/currency is required/i.test(message))return /^[A-Z]{3}$/.test(draft.defaultCurrency||'');
   const cell=message.match(/Supplier Quotation!([FGHJKL])(\d+):/i);
-  if(!cell)return false;
+  // Only the importer's own field checks clear themselves; other notes about a cell stay for review.
+  if(!cell||!/\b(?:is required|must be)\b/i.test(message))return false;
   const row=draft.lines?.find(line=>line.sourceOrder===Number(cell[2])-9);
   const value=row&&({F:row.description,G:row.quantity,H:row.uom,J:row.unitPrice,
     K:row.lineDiscount,L:row.statedLineTotal})[cell[1].toUpperCase()];
@@ -141,6 +147,22 @@ export function financialDifferences(draft){
  }
  for(const [index,charge] of (draft.charges||[]).entries())if(money(charge.amount)===null)found.push({code:'MISSING_CHARGE',chargeIndex:index,field:'amount',
   message:`Charge ${index+1} (${charge.kind}) has no amount. Enter the printed amount or remove the unsupported charge.`});
+ // A tax as large as the goods it applies to is usually a total excluding tax entered as the tax.
+ const goods={},tax={};
+ for(const row of draft.lines||[]){
+  if(nonOfferStatus(row.quoteStatus))continue;
+  const c=row.currency||draft.defaultCurrency,amount=money(row.statedLineTotal)??money(calculatedLineTotal(row));
+  if(c&&amount!==null)goods[c]=(goods[c]||0n)+amount;
+ }
+ for(const charge of draft.charges||[]){
+  const c=charge.currency||draft.defaultCurrency,amount=money(charge.amount);
+  if(charge.kind==='tax'&&c&&amount!==null)tax[c]=(tax[c]||0n)+amount;
+ }
+ for(const [c,amount] of Object.entries(tax))if(goods[c]>0n&&amount>=goods[c]){
+  const message=`${c} tax ${fmt(amount)} is not less than the products total ${fmt(goods[c])}`;
+  found.push({code:'TAX_AMOUNT_REVIEW',sourceOrder:null,currency:c,field:'amount',accept:'Accepted difference: '+message,
+   message:message+'. Check that a total excluding tax was not entered as the tax.'});
+ }
  const calculated=totals(draft);
  // A printed total may include or leave out the alternative offers listed beside the main ones.
  const withoutAlternatives=totals({...draft,lines:(draft.lines||[]).filter(row=>!row.isAlternative)});
@@ -177,12 +199,13 @@ export function activeWarnings(draft,supplierName=draft?.supplierName,attachedRe
    if(supplierName?.trim()&&/Supplier Quotation!B2: Supplier is required/i.test(w.message||''))return false;
   if(w.code==='MISSING_TOTAL')return !draft.sourceKind&&!draft.printedTotals?.total&&!draft.statedTotals?.[draft.defaultCurrency];
   if(w.code==='FINANCIAL_REVIEW')return financialIssues(draft).length>0;
+  if(w.code==='UNPRICED_CHARGE')return (draft.charges||[]).some(charge=>money(charge.amount)===null);
   if(w.code==='LINE_REVIEW'&&w.sourceOrder!=null){
    const row=draft.lines?.find(r=>r.sourceOrder===w.sourceOrder);
    return Boolean(row&&rowValidationErrors(row,draft.defaultCurrency).length);
   }
   if(w.code==='MISSING_UOM')return Boolean(draft.lines?.find(r=>r.sourceOrder===w.sourceOrder&&hasPricing(r)&&!r.uom?.trim()&&r.reviewConfirmed!==true));
-  if(['AI_FALLBACK_UNAVAILABLE','PASTE_EMAIL_CONTENTS','PASTE_RECOVERY_PARTIAL','PASTE_RECOVERY_UNAVAILABLE'].includes(w.code))return false;
+  if(['AI_FALLBACK_UNAVAILABLE','AI_RATE_LIMITED','PASTE_EMAIL_CONTENTS','PASTE_RECOVERY_PARTIAL','PASTE_RECOVERY_UNAVAILABLE'].includes(w.code))return false;
   if(['NO_SELECTABLE_TEXT','NO_QUOTATION_LINES'].includes(w.code))return !draft.lines?.length;
   if(w.code!=='MISSING_FIELD')return true;
   const label=(w.message||'').toLowerCase();

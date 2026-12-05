@@ -528,3 +528,12 @@
 .client-pricing-totals div{display:grid;grid-template-columns:170px 140px;gap:8px;text-align:right}
 .client-pricing-grand{font-weight:700;font-size:15px}
 @media(max-width:520px){.fx-rate dl div{grid-template-columns:minmax(0,1fr)}.client-pricing-totals div{grid-template-columns:minmax(0,1fr) auto}}
+
+.quotation-fallback{margin:16px 0;padding:16px;border:1px solid var(--np-color-border);border-left:3px solid var(--np-amber-800);border-radius:8px;background:var(--np-color-surface);overflow-wrap:anywhere}
+.quotation-fallback h3{margin:0 0 8px;font-size:16px;font-weight:600}.quotation-fallback h4{margin:20px 0 4px;font-size:14px;font-weight:600}
+.quotation-fallback summary{cursor:pointer}.quotation-fallback ul{margin:8px 0;padding-left:20px;list-style:disc}.quotation-fallback>p,.quotation-fallback p{margin:4px 0}
+.quotation-fallback ol{display:grid;gap:12px;margin:12px 0 0;padding-left:20px;list-style:decimal}.quotation-fallback ol li>span,.quotation-fallback ol li>small{display:block;margin-bottom:6px}
+.quotation-fallback small{color:var(--np-color-text-muted)}.quotation-fallback a{color:var(--np-color-accent);text-decoration:underline;display:inline-block;margin-bottom:6px}
+.quotation-fallback textarea{display:block;width:100%;box-sizing:border-box;margin-top:8px;padding:8px;border:1px solid var(--np-color-border);border-radius:7px;font:12px/1.5 monospace}
+.quotation-fallback label{display:grid;gap:6px}
+.quotation-fallback ol{grid-template-columns:minmax(0,1fr)}.quotation-fallback li{min-width:0}.intake-page .quotation-fallback button{height:auto;min-height:40px;padding-top:8px;padding-bottom:8px}
