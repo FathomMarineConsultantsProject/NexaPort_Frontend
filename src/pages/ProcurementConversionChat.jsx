@@ -2,6 +2,7 @@ import {useEffect,useRef,useState} from 'react';
 import {Link,useLocation,useNavigate,useParams} from 'react-router-dom';
 import {ArrowLeft,ArrowRight,FileText,FolderOpen,History,Mail,Plus,Upload} from 'lucide-react';
 import api from '../api/axiosClient.js';
+import {API_BASE_URL} from '../api/apiBaseUrl.js';
 import {postConversionTurn} from '../api/procurementConversionUpload.js';
 import ConversionResult from './ConversionResult.jsx';
 import QuotationFallback from '../components/QuotationFallback.jsx';
@@ -10,6 +11,9 @@ import './ProcurementIntake.css';
 import './ProcurementConversionChat.css';
 
 const endpoint = '/procurement/conversion-chat';
+// The hosted server accepts request bodies up to 4.5 MB, so larger files are refused here with a way forward.
+const hosted = /vercel\.app/.test(API_BASE_URL||'');
+const sizeLimit = hosted ? 4 : 10;
 const page = '/procurement/chat-pilot/convert';
 const formats = ['pdf','doc','docx','xls','xlt','xlsx','xlsm','xltx','xltm','csv','eml','txt','png','jpg','jpeg','tif','tiff'];
 const errorText = error => error.response?.data?.message || error.message;
@@ -24,6 +28,7 @@ function SourceInput({tab,setTab,file,setFile,email,setEmail,disabled,onError}) 
     if (files.length!==1) return onError('Choose one document per conversion.');
     const next = files[0];
     if (!formats.includes(next.name.split('.').pop().toLowerCase())) return onError(next.name+' · Choose one of the supported formats listed below.');
+    if (next.size > sizeLimit*1024*1024) return onError(next.name+' · This file is over '+sizeLimit+' MB. Upload it under Received quotations (up to 25 MB), split it, or use the import template.');
     setFile(next);
     onError('');
   }
@@ -52,7 +57,7 @@ function SourceInput({tab,setTab,file,setFile,email,setEmail,disabled,onError}) 
           <button type="button" disabled={disabled} onClick={()=>{setFile(null);onError('');}}>Remove</button></>
           : <><Upload aria-hidden="true"/><strong>Drop your document here</strong>
             <button type="button" disabled={disabled} onClick={()=>input.current.click()}>Choose file</button>
-            <small>PDF, DOC/DOCX, XLS/XLT/XLSX/XLSM/XLTX/XLTM, CSV, EML, TXT, PNG, JPG/JPEG or TIF/TIFF · Up to 10 MB</small></>}
+            <small>PDF, DOC/DOCX, XLS/XLT/XLSX/XLSM/XLTX/XLTM, CSV, EML, TXT, PNG, JPG/JPEG or TIF/TIFF · Up to {sizeLimit} MB</small></>}
       </div>
     </div>
     <div role="tabpanel" hidden={tab!=='email'} id="cv-panel-email" aria-labelledby="cv-tab-email">
