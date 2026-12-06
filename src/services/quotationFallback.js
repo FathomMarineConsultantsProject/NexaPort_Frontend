@@ -39,11 +39,13 @@ export function fallbackState({sourceName, failure, draft}) {
   if (gaps) reasons.push(`${gaps} product${gaps === 1 ? ' is' : 's are'} missing a description, quantity or unit price.`);
   if (priced.some(row => !/^[A-Z]{3}$/.test(row.currency || draft.defaultCurrency || '')))
     reasons.push('The currency could not be confirmed. Choose it under Default currency if the quotation shows it.');
-  if ((draft.warnings || []).some(warning => unread.test(warning.code || ''))) reasons.push('Part of the document could not be read.');
+  const pagesUnread = (draft.warnings || []).filter(warning => warning.code === 'OCR_PAGE_UNREAD').length;
+  if (pagesUnread) reasons.push(`${pagesUnread} page${pagesUnread === 1 ? ' was' : 's were'} not read, so products may be missing. This quotation cannot be finalized until the missing products are added from the completed template.`);
+  else if ((draft.warnings || []).some(warning => unread.test(warning.code || ''))) reasons.push('Part of the document could not be read.');
   const amounts = financialIssues(draft).filter(issue => !/currency/i.test(issue));
   if (amounts.length) reasons.push(`The amounts need checking: ${amounts.slice(0, 2).join('; ')}${amounts.length > 2 ? ` and ${amounts.length - 2} more` : ''}`);
   if ((draft.warnings || []).some(warning => warning.code === 'MISSING_TOTAL')) reasons.push('No printed grand total was found.');
-  return reasons.length ? {failed: false, title: 'Some of this conversion is uncertain', reasons} : null;
+  return reasons.length ? {failed: false, attention: pagesUnread > 0, title: 'Some of this conversion is uncertain', reasons} : null;
 }
 
 // An upload offered as the completed template must be one; anything else keeps the screen as it is.

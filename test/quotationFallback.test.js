@@ -105,3 +105,11 @@ test('the converter offers recovery only when the backend supports it',()=>{
  assert.equal(conversionHelp({...record,draft:{target:'quotation',aiPending:true,lines:[{}],blockers:[]}},'quotation').failed,false);
  assert.equal(conversionHelp({...record,draft:{target:'quotation',lines:[{}],blockers:[]}},'quotation'),null);
 });
+
+test('unread pages open the fallback and name how many were missed',()=>{
+ const draft={filename:'scan.pdf',lines:[{...row}],defaultCurrency:'AUD',charges:[],
+  warnings:[{code:'OCR_PAGE_UNREAD',message:'Page 3 was not read.'},{code:'OCR_PAGE_UNREAD',message:'Page 4 was not read.'}]};
+ const state=fallbackState({sourceName:'scan.pdf',failure:'',draft});
+ assert.equal(state.attention,true);
+ assert.ok(state.reasons.some(reason=>/2 pages were not read/.test(reason)&&/cannot be finalized/.test(reason)));
+});

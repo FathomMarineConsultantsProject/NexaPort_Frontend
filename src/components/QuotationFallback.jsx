@@ -38,5 +38,5 @@ export default function QuotationFallback({sourceName,state,busy,onRetry,onManua
  </>;
  return state.failed?
   <section className="quotation-fallback" aria-label="Conversion help"><h3>{state.title}</h3>{body}</section>:
-  <details className="quotation-fallback"><summary><strong>{state.title}</strong> Retry, correct it here, or use the import template.</summary>{body}</details>;
+  <details className="quotation-fallback" open={state.attention||undefined}><summary><strong>{state.title}</strong> Retry, correct it here, or use the import template.</summary>{body}</details>;
 }

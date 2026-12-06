@@ -55,12 +55,15 @@ export const isAdvisorySourceWarning=warning=>
   ['SOURCE_REVIEW','FIELD_SOURCE_REVIEW','PRODUCT_EVIDENCE_REVIEW','SUPPLIER_ROLE_REVIEW','UNNUMBERED_TABLE_REVIEW','UNLABELLED_DESCRIPTION_REVIEW'].includes(warning?.code)&&
   !/\b(?:required|missing|invalid|must be|differs|conflict|unquoted|no.bid)\b/i.test(warning.message||'');
 // Notes the buyer settles by comparing with the original; missing values are blocked by their own checks.
-const CHECKED_BY_BUYER=['SOURCE_NOTE','AI_ADDED_ROW','UNCONFIRMED_AMOUNT','ADDITIONAL_CHARGE_NOTE','OCR_REVIEW','OCR_PAGE_UNREAD','LEGACY_DOC_REVIEW','UNREAD_PRODUCT_ROWS'];
+const CHECKED_BY_BUYER=['SOURCE_NOTE','AI_ADDED_ROW','UNCONFIRMED_AMOUNT','ADDITIONAL_CHARGE_NOTE','OCR_REVIEW','LEGACY_DOC_REVIEW'];
+// Pages or rows the reader never saw cannot be settled by looking at what was read; the buyer completes them in the import template.
+const NEVER_READ=['OCR_PAGE_UNREAD','UNREAD_PRODUCT_ROWS'];
 export function warningResolution(warning,draft){
  const rows=warning.sourceOrder!=null?draft.lines.filter(row=>row.sourceOrder===warning.sourceOrder):draft.lines;
  const message=warning.message||'';
  // A doubt recorded in a completed import template is cleared by the buyer after checking it.
  // Missing fields and amounts that disagree are still blocked by their own checks.
+ if(NEVER_READ.includes(warning.code))return {resolved:false,detail:'Part of this document was not read, so the products below may be incomplete. Use the import template or the AI prompt with the original document, then upload the completed template. Save draft keeps what was read.'};
  if(CHECKED_BY_BUYER.includes(warning.code))return {resolved:true,action:'acknowledged'};
  if(warning.field&&rows.length===1){
   const row=rows[0],field=({description:'description',quantity:'quantity',unit:'uom',uom:'uom',
