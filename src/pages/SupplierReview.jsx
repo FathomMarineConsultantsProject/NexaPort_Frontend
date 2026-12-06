@@ -1,5 +1,6 @@
 import {useState} from 'react';
-import {availableMatchItems,assignedItemsForOffer,coversQuantity,offerLabel,printedTotals,supplierHeadline,trimNumber} from './quotationAnalysis';
+import {availableMatchItems,assignedItemsForOffer,coversQuantity,offerLabel,supplierHeadline,trimNumber} from './quotationAnalysis';
+import {columnsFor,formatCents,offerFigures} from './comparisonSummary';
 
 const itemName=item=>[item?.clientItemNumber&&'Item '+item.clientItemNumber,item?.description].filter(Boolean).join(' · ');
 // The product name without the specification that follows it.
@@ -69,38 +70,65 @@ export default function SupplierReview({review,single,openKey,onToggle,panel}){
  </section>;
 }
 
-export function PriceTable({workspace,preview,currency,single,busy,onChoose,onReview}){
+export function PriceTable({workspace,preview,currency,single,busy,onChoose,onReview,rates=[],recommendedId=''}){
  const review=workspace.review||[];
+ const columns=columnsFor({workspace,preview,currency,rates}),columnOf=id=>columns.find(column=>column.quoteId===id);
+ const row=(label,hint,cell,className)=><tr className={'comparison-summary-row'+(className?' '+className:'')}>
+  <th scope="row">{label}{hint&&<small>{hint}</small>}</th>{workspace.quotes.map(quote=><td key={quote.quote_id} data-supplier={quote.supplier_name}>{cell(columnOf(quote.quote_id))}</td>)}</tr>;
+ const none=<span className="comparison-none">None quoted</span>;
  return <div className="comparison-price-sheet"><div className="comparison-price-head"><h3>{single?workspace.quotes[0].supplier_name+' prices':'Prices by supplier'}</h3>
-  <p>Choose the offer to buy. Supplier charges are added once to the total.</p></div>
-  <div className="intake-table-wrap"><table className={single?'comparison-single':undefined}>
-   <thead><tr><th>Original item</th>{workspace.quotes.map(quote=><th key={quote.quote_id}>{quote.supplier_name}{printedTotals(quote).map(total=><small key={total}>Printed quotation total {total}</small>)}</th>)}</tr></thead>
+  <p>Each row is one product you asked for. Each column is one supplier. Unit price is the price of one unit; line total is the price for the quantity you need.</p></div>
+  <div className={'intake-table-wrap'+(preview.allocations.length>8?' comparison-scroll':'')}><table className={'comparison-grid'+(single?' comparison-single':'')} style={{'--comparison-suppliers':workspace.quotes.length}}>
+   <thead><tr><th scope="col">Product you asked for</th>{workspace.quotes.map(quote=>{
+    const column=columnOf(quote.quote_id);
+    return <th scope="col" key={quote.quote_id}><span className="comparison-supplier">{quote.supplier_name}</span>
+     {column.complete&&column.total!==null&&<span className="comparison-head-total">{column.basis==='whole offer'?'Total':'Estimated total'} <b>{formatCents(currency,column.total)}</b></span>}
+     {recommendedId===quote.quote_id&&<span className="comparison-badge recommended">Recommended: lowest complete total</span>}
+     {!column.complete&&<span className="comparison-badge incomplete">Incomplete: {column.missing.length} {column.missing.length===1?'product':'products'} not covered</span>}
+     {column.complete&&!column.verified&&<span className="comparison-badge attention">Charges need confirming</span>}
+    </th>;})}</tr></thead>
    <tbody>{preview.allocations.map(allocation=>{
-    const item=workspace.items.find(row=>row.id===allocation.itemId);
+    const item=workspace.items.find(entry=>entry.id===allocation.itemId);
     return <tr key={allocation.itemId}>
-     <td><strong>{item?.clientItemNumber} · {item?.description}</strong><small>Requested {trimNumber(allocation.requiredQuantity)} {item?.uom}</small></td>
+     <th scope="row"><strong>{item?.clientItemNumber} · {item?.description}</strong><small>You need {trimNumber(allocation.requiredQuantity)} {item?.uom}</small></th>
      {workspace.quotes.map(quote=>{
       const offers=(allocation.offers||[]).filter(offer=>offer.quoteId===quote.quote_id);
-      const pending=review.find(row=>row.quoteId===quote.quote_id)?.entries.find(entry=>entry.itemId===allocation.itemId);
+      const pending=review.find(entry=>entry.quoteId===quote.quote_id)?.entries.find(entry=>entry.itemId===allocation.itemId);
+      const state=pending?.message||'Not quoted',declined=/not quoted/i.test(state);
       return <td key={quote.quote_id} data-supplier={quote.supplier_name}>
        {offers.map(offer=>{
-        const selectable=offer.eligible&&coversQuantity(offer,allocation),selected=allocation.selectedLineId===offer.lineId;
-        return <label key={offer.lineId} className={'comparison-offer'+(selected?' selected':'')}>
+        const selectable=offer.eligible&&coversQuantity(offer,allocation),selected=allocation.selectedLineId===offer.lineId,figures=offerFigures(offer,allocation,currency);
+        return <label key={offer.lineId} className={'comparison-offer'+(selected?' selected':'')+(selectable?'':' unavailable')}>
          <input type="radio" name={'offer-'+allocation.itemId} aria-label={offerLabel(offer,item)} checked={selected} disabled={busy||!selectable} onChange={()=>onChoose(allocation.itemId,offer.lineId)}/>
-         <span><strong>{offer.originalCurrency} {trimNumber(offer.originalUnitPrice)||'—'} <small>per {offer.uom||'unit'}</small></strong>
-          <small>{offer.alternative?'Optional alternative':'Offer'} · {offer.description}</small>
+         <span className="comparison-offer-body">
+          {offer.alternative&&<span className="comparison-badge attention">Optional alternative</span>}
+          <span className="comparison-figure price"><i>Unit price</i><strong>{figures.unitPrice} <small>per {offer.uom||'unit'}</small></strong></span>
+          <span className="comparison-figure qty"><i>Offered</i><span>{figures.offeredText}</span></span>
+          {figures.lineTotal&&<span className="comparison-figure total"><i>Line total</i><strong>{figures.lineTotal}</strong><small>{figures.basis}</small></span>}
+          {figures.short>0&&<span className="comparison-badge incomplete">Not enough: {figures.short} {offer.uom||'units'} short</span>}
+          {offer.state!=='ready'&&offer.state!=='partial'&&<span className="comparison-badge attention">{offer.message} <button type="button" onClick={event=>{event.preventDefault();onReview(quote.quote_id,offer.lineId)}}>Review</button></span>}
+          <small>{offer.description}</small>
           {offer.matched&&<small className={offer.alternative?undefined:'supplier-review-tick'}>{offer.alternative?'':'✓ '}{offer.explanation}</small>}
-          {offer.convertedCost&&offer.originalCurrency!==currency&&<small>{currency} {offer.convertedCost} for {trimNumber(allocation.requiredQuantity)}</small>}
-          {offer.state!=='ready'&&<small className="comparison-offer-state">{offer.message} <button type="button" onClick={event=>{event.preventDefault();onReview(quote.quote_id,offer.lineId)}}>Review</button></small>}
           {offer.leadTime&&<small>Lead time {offer.leadTime}</small>}
          </span>
         </label>;
        })}
-       {!offers.length&&<span className="comparison-price-state">{pending?.message||'Not selected'}{pending?.lineId&&<> <button type="button" onClick={()=>onReview(quote.quote_id,pending.lineId)}>Review</button></>}</span>}
+       {!offers.length&&<span className={'comparison-badge '+(declined?'incomplete':'attention')}>{state}{pending?.lineId&&<> <button type="button" onClick={()=>onReview(quote.quote_id,pending.lineId)}>Review</button></>}</span>}
       </td>;
      })}
     </tr>;
    })}</tbody>
+   <tbody className="comparison-summary">
+    <tr className="comparison-summary-title"><th colSpan={workspace.quotes.length+1} scope="colgroup">Supplier totals if you buy everything from one supplier</th></tr>
+    {row('Items subtotal',null,column=>column.goods===null?'—':<>{formatCents(currency,column.goods)}{!column.complete&&<small>Only the items quoted</small>}</>)}
+    {row('Discount',null,column=>column.discount?<>− {formatCents(currency,column.discount)}</>:none)}
+    {row('Freight and other charges',null,column=>column.freight?formatCents(currency,column.freight):none)}
+    {row('GST / tax',null,column=>column.tax?formatCents(currency,column.tax):none)}
+    {row('Calculated total','Items − discount + freight + GST',column=>column.total===null
+      ?<span className="comparison-badge incomplete">Not comparable: missing {column.missing.map(entry=>entry.name).join(', ')}</span>
+      :<><strong>{formatCents(currency,column.total)}</strong>{column.basis==='estimate'&&<small>Estimate: tax and discount not applied</small>}{column.unknown.length>0&&<small>A charge amount is missing: confirm it</small>}</>,'comparison-total-row')}
+    {row('Printed on the quotation','As shown by the supplier',column=>column.printed===null?'—':<>{formatCents(currency,column.printed)}{column.printedDiffers&&<small className="comparison-differs">Differs from the calculated total: confirm</small>}</>)}
+   </tbody>
   </table></div>
  </div>;
 }
