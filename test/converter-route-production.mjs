@@ -29,7 +29,7 @@ try {
     localStorage.setItem('np_user', JSON.stringify({role_id: 5}));
   });
   const requests = [];
-  await context.route('https://nexa-port-backend.vercel.app/api/**', route => {
+  await context.route('https://nexa-port-backend-beige.vercel.app/api/**', route => {
     const path = new URL(route.request().url()).pathname;
     requests.push(path);
     const data = path.endsWith('/auth/me') ? {role_id: 5}

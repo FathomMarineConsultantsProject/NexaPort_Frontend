@@ -1,4 +1,4 @@
-const DEPLOYED_API_BASE_URL = "https://nexa-port-backend.vercel.app/api";
+const DEPLOYED_API_BASE_URL = "https://nexa-port-backend-beige.vercel.app/api";
 const pilotMode = import.meta.env?.VITE_PROCUREMENT_CHAT_PILOT === "1";
 const loopbackHosts = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
