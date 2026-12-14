@@ -708,6 +708,7 @@ export default function RegisterConsultant({ accountLinked = false }) {
       const cvS3Key = formData.cvS3Key || await uploadFile("cv", formData.cvFile);
       const registration = await registerConsultant(buildPayload(photoS3Key, cvS3Key), accountLinked);
       setIssuedNexaportId(registration?.expert?.nexaport_id || registration?.nexaport_id || "");
+      if (registration?.application_status) setApplicationStatus(registration.application_status);
       setSuccess(true);
       setFormData(initialConsultantRegistration);
       setErrors({});
@@ -1206,16 +1207,16 @@ export default function RegisterConsultant({ accountLinked = false }) {
     }
   };
 
-  if (accountLinked && ["pending", "approved"].includes(applicationStatus)) return <main className="consultant-page"><section className="consultant-success"><h1>{applicationStatus === "pending" ? "Profile under review" : "Consultant profile approved"}</h1><p>{applicationStatus === "pending" ? "You can keep exploring NexaPort while your qualifications are reviewed." : "Open your approved workspace to access consultant features."}</p><Link to={applicationStatus === "approved" ? "/choose-workspace" : "/dashboard"} className="consultant-submit">{applicationStatus === "approved" ? "Choose workspace" : "Explore NexaPort"}</Link></section></main>;
+  if (!success && accountLinked && ["pending", "approved"].includes(applicationStatus)) return <main className="consultant-page"><section className="consultant-success"><h1>{applicationStatus === "pending" ? "Profile under review" : "Consultant profile approved"}</h1><p>{applicationStatus === "pending" ? "You can keep exploring NexaPort while your qualifications are reviewed." : "Open your approved workspace to access consultant features."}</p><Link to={applicationStatus === "approved" ? "/choose-workspace" : "/dashboard"} className="consultant-submit">{applicationStatus === "approved" ? "Choose workspace" : "Explore NexaPort"}</Link></section></main>;
   if (success) {
     return (
       <main className="consultant-page">
         <section className="consultant-success">
-          <h1>{accountLinked ? "Profile submitted for review." : "Registration completed successfully."}</h1>
-          <p>{accountLinked ? "Your account remains active while NexaPort reviews your consultant application." : "Your NexaPort consultant account has been created."}</p>
+          <h1>{accountLinked ? (applicationStatus === "approved" ? "Consultant profile approved." : "Profile submitted for review.") : "Registration completed successfully."}</h1>
+          <p>{accountLinked ? (applicationStatus === "approved" ? "Open your consultant workspace to start using consultant features." : "Your account remains active while NexaPort reviews your consultant application.") : "Your NexaPort consultant account has been created."}</p>
           {issuedNexaportId && <p>Your Nexaport ID: <strong>{issuedNexaportId}</strong></p>}
-          <Link to={accountLinked ? "/dashboard" : "/login"} className="consultant-submit">
-            {accountLinked ? "Explore NexaPort" : "Sign in to NexaPort"}
+          <Link to={accountLinked ? (applicationStatus === "approved" ? "/choose-workspace" : "/dashboard") : "/login"} className="consultant-submit">
+            {accountLinked ? (applicationStatus === "approved" ? "Choose workspace" : "Explore NexaPort") : "Sign in to NexaPort"}
           </Link>
         </section>
       </main>

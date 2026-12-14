@@ -390,6 +390,7 @@ export default function Navbar() {
           <Users size={17} /> Client approvals
         </NavLink>}
         {isSuperAdmin && <NavLink to="/admin/profile-claims"><Building2 size={17} /> Profile Claims</NavLink>}
+        {isSuperAdmin && <NavLink to="/admin/consultant-applications"><Users size={17} /> Consultant approvals</NavLink>}
         </>}
       </nav>
 
@@ -612,6 +613,7 @@ export default function Navbar() {
             <Users size={18} /> Client approvals
           </NavLink>}
           {isSuperAdmin && <NavLink to="/admin/profile-claims" onClick={closeMobileNavigation}><Building2 size={18} /> Profile Claims</NavLink>}
+          {isSuperAdmin && <NavLink to="/admin/consultant-applications" onClick={closeMobileNavigation}><Users size={18} /> Consultant approvals</NavLink>}
           </>}
         </nav>
       )}

@@ -219,6 +219,7 @@ const Shell = () => (
         <Route path="/company-profile/:entityId" element={<CompanyProfile />} />
         <Route path="/admin/company-claims" element={<AdminOnly><Navigate to="/admin/profile-claims?type=companies" replace /></AdminOnly>} />
         <Route path="/admin/profile-claims" element={<AdminOnly><AdminProfileClaims /></AdminOnly>} />
+        <Route path="/admin/consultant-applications" element={<AdminOnly><AdminConsultantApplications /></AdminOnly>} />
         <Route path="/admin/company-claims/:id" element={<AdminOnly><AdminCompanyClaims /></AdminOnly>} />
         <Route path="/admin/professional-claims" element={<AdminOnly><Navigate to="/admin/profile-claims?type=professionals" replace /></AdminOnly>} />
         <Route path="/admin/professional-claims/:id" element={<AdminOnly><AdminProfessionalClaims /></AdminOnly>} />
@@ -239,7 +240,6 @@ export default function App() {
       <Route path="/onboarding/consultant" element={<RequireAuth>{postRegistrationV2 ? <RegisterConsultant accountLinked /> : <Navigate to="/onboarding" replace />}</RequireAuth>} />
       <Route path="/onboarding/client" element={<RequireAuth>{postRegistrationV2 ? <RegisterClient accountLinked /> : <Navigate to="/onboarding" replace />}</RequireAuth>} />
       <Route path="/onboarding/company" element={<RequireAuth>{postRegistrationV2 ? <RegisterMaritimeCompany accountLinked /> : <Navigate to="/onboarding" replace />}</RequireAuth>} />
-      <Route path="/admin/consultant-applications" element={<RequireAuth><AdminOnly><AdminConsultantApplications /></AdminOnly></RequireAuth>} />
       <Route path="/register-consultant" element={<RegisterConsultant />} />
       <Route path="/register-client" element={<GuestOnly><RegisterClient /></GuestOnly>} />
       <Route path="/register-maritime-company" element={<GuestOnly><RegisterMaritimeCompany /></GuestOnly>} />

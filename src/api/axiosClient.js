@@ -32,6 +32,7 @@ axiosClient.interceptors.response.use(
     if (
       err.response?.status === 401 &&
       !isPasswordResetRequest &&
+      !requestUrl.includes("/auth/login") &&
       !err.config?.skipAuthRedirect
     ) {
       localStorage.removeItem("np_token");
