@@ -30,7 +30,7 @@ axiosClient.interceptors.response.use(
       requestUrl.includes("/auth/forgot-password/reset");
 
     if (
-      err.response?.status === 401 &&
+      (err.response?.status === 401 || err.response?.data?.message === "Active role is no longer assigned") &&
       !isPasswordResetRequest &&
       !requestUrl.includes("/auth/login") &&
       !err.config?.skipAuthRedirect

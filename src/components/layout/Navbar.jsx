@@ -1,3 +1,4 @@
+import { switchUserRole } from "../../api/Auth";
 import NexaportBrand from "../branding/NexaportBrand";
 import {
   Bell,
@@ -515,6 +516,19 @@ export default function Navbar() {
 
               <div className="np-profile-menu-divider" />
 
+              {roleId !== 6 && user?.roles?.map(Number).includes(6) && <button type="button" className="np-profile-menu-item"
+                onClick={async () => {
+                  setMenuOpen(false);
+                  // Applications are submitted from the basic account; the next sign-in returns to the workspace.
+                  try {
+                    const response = await switchUserRole(6);
+                    localStorage.setItem("np_token", response.token);
+                    localStorage.setItem("np_user", JSON.stringify(response.user));
+                    navigate("/onboarding");
+                  } catch { navigate("/dashboard"); }
+                }}>
+                Add another profile
+              </button>}
               {hasMultipleRoles(user) && <button type="button" className="np-profile-menu-item"
                 onClick={() => { setMenuOpen(false); navigate("/choose-workspace"); }}>
                 Switch role · {WORKSPACE_LABELS[roleId]} (current)

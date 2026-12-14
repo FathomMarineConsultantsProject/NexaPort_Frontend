@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { getMe, switchUserRole } from "../api/Auth";
 import { getStoredUser } from "../utils/auth";
-import { hasMultipleRoles, selectWorkspace, workspaceDestination } from "../utils/workspaceRoles.js";
+import { hasMultipleRoles, needsWorkspaceSwitch, selectWorkspace, workspaceDestination, workspaceRoles } from "../utils/workspaceRoles.js";
 import { safeReturnPath } from "../utils/safeReturnPath.js";
 import WorkspaceChoices from "../components/auth/WorkspaceChoices.js";
 import "./ChooseWorkspace.css";
@@ -17,10 +17,16 @@ export default function ChooseWorkspace() {
   const [error, setError] = useState("");
   useEffect(() => {
     let active = true;
-    getMe().then(({ data }) => {
+    getMe().then(async ({ data }) => {
       if (!active) return;
       setUser(data);
       localStorage.setItem("np_user", JSON.stringify(data));
+      // Only one real workspace: open it without asking.
+      if (needsWorkspaceSwitch(data) && !hasMultipleRoles(data)) {
+        const destination = await selectWorkspace(data, workspaceRoles(data)[0], switchUserRole, localStorage);
+        if (active) navigate(destination === "/client-verification-status" ? destination : returnTo || destination, { replace: true });
+        return;
+      }
       setReady(true);
       if (!hasMultipleRoles(data)) navigate(workspaceDestination(data) === "/client-verification-status" ? workspaceDestination(data) : returnTo || workspaceDestination(data), { replace: true });
     }).catch(() => active && setError("Unable to load workspaces. Please reload to try again."));
