@@ -81,7 +81,7 @@ export default function StageConfirm({ data, onSendProposal, onSaveDraft, onSupe
       <article className="workflow-panel supplier-ledger"><div className="commercial-section-head"><span>01 / Supplier basis</span><h3>Approved Consultant quotation</h3><p>All approved expenses are included in the total.</p></div>
         <QuoteBreakdown quote={quote}/>
       </article>
-      <article className="workflow-panel commercial-terms"><div className="commercial-section-head"><span>02 / Nexaport terms</span><h3>Commercial fee</h3><p>Choose a percentage of Consultant cost or enter a fixed fee.</p></div>
+      <article className="workflow-panel commercial-terms"><div className="commercial-section-head"><span>02 / Nexaport terms</span><h3>Nexaport fee (your markup)</h3><p>Choose a percentage of Consultant cost or enter a fixed fee.</p></div>
         <fieldset className="fee-mode" disabled={!canEdit}><legend>Fee calculation mode</legend>
           <label><input type="radio" name="fee-mode" checked={feeMode === "percentage"} onChange={() => setFeeMode("percentage")}/> Percentage</label>
           <label><input type="radio" name="fee-mode" checked={feeMode === "custom"} onChange={() => setFeeMode("custom")}/> Custom amount</label>

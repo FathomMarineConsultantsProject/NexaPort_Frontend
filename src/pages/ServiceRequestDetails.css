@@ -1262,3 +1262,7 @@
   .delete-request-actions { flex-direction: column-reverse; }
   .delete-request-actions button { width: 100%; justify-content: center; }
 }
+
+.request-edit-form-actions { position: sticky; bottom: 0; z-index: 5; background: #fff; padding: 12px 0; border-top: 1px solid #e3e8ee; }
+.moderation-banner-hint { margin: 0; font-size: 0.9rem; color: #5c4a00; }
+.budget-review-hint { margin: 4px 0 12px; font-size: 0.82rem; line-height: 1.4; color: #5b6770; }

@@ -640,6 +640,7 @@ export default function ServiceRequestDetails({ requestId }) {
               )}
               {(request.companyName || request.requesterName) && <span className="moderation-client-name">{request.companyVerified ? "Company" : "Legacy requester"}: {request.companyName || request.requesterName}</span>}
             </div>
+            {isPendingReview && editing && <p className="moderation-banner-hint">You are editing this request. Click <b>Save Changes</b> (it stays at the bottom of the screen) to return to Approve / Reject.</p>}
             {isPendingReview && !editing && (
               <div className="moderation-banner-actions">
                 <button type="button" className="reject-btn" onClick={() => setShowRejectModal(true)}>
@@ -816,6 +817,7 @@ export default function ServiceRequestDetails({ requestId }) {
           {isSuperAdmin() && (isPendingReview || editing) && (
             <div className="admin-budget-review">
               <h3><DollarSign size={16} /> Budget Review</h3>
+              <p className="budget-review-hint">This only adjusts the target budget shown to you. Your Nexaport fee (markup) on the Consultant&apos;s quotation is set later in <strong>Inspection Workflow &rarr; Stage 3</strong>, once quotations arrive.</p>
               <div className="budget-review-row">
                 <div className="budget-review-item">
                   <span>Client Submitted Budget</span>
@@ -1254,7 +1256,7 @@ export default function ServiceRequestDetails({ requestId }) {
                     <button
                       type="button"
                       className="primary-btn"
-                      onClick={() => navigate(`/admin/inspection-workflows/${id}`)}
+                      onClick={() => navigate(`/admin/inspection-workflow/${id}`)}
                     >
                       Manage in Inspection Workflow &rarr;
                     </button>
