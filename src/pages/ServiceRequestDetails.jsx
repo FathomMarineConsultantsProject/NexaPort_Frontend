@@ -817,7 +817,7 @@ export default function ServiceRequestDetails({ requestId }) {
           {isSuperAdmin() && (isPendingReview || editing) && (
             <div className="admin-budget-review">
               <h3><DollarSign size={16} /> Budget Review</h3>
-              <p className="budget-review-hint">This only adjusts the target budget shown to you. Your Nexaport fee (markup) on the Consultant&apos;s quotation is set later in <strong>Inspection Workflow &rarr; Stage 3</strong>, once quotations arrive.</p>
+              <p className="budget-review-hint">This sets the internal target budget for the request. Your Nexaport fee (markup) on the Consultant&apos;s quotation is set later in <strong>Inspection Workflow &rarr; Stage 3</strong>, once quotations arrive.</p>
               <div className="budget-review-row">
                 <div className="budget-review-item">
                   <span>Client Submitted Budget</span>
@@ -830,7 +830,7 @@ export default function ServiceRequestDetails({ requestId }) {
                     <div className="budget-adjustment-controls">
                       <label>Adjustment
                         <div className="budget-adj-row">
-                          <select value={budgetAdj.mode} onChange={(e) => setBudgetAdj({ ...budgetAdj, mode: e.target.value })}>
+                          <select value={budgetAdj.mode} onChange={(e) => setBudgetAdj({ ...budgetAdj, mode: e.target.value, type: budgetAdj.type === "none" ? "percentage" : budgetAdj.type })}>
                             <option value="none">No adjustment</option>
                             <option value="markup">Markup</option>
                             <option value="markdown">Markdown</option>
