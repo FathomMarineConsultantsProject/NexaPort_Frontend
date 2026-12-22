@@ -531,7 +531,7 @@ export default function ServiceRequestDetails({ requestId }) {
   if (isExpert()) {
     const ownQuotes = request._ownQuotations || [];
     return <main className="request-details-page consultant-request-detail">
-      <header className="request-details-head consultant-detail-head"><div className="request-head-info"><span className="request-identifier">Request #{request.id || id}</span><h1>Inspection opportunity</h1><p className="consultant-detail-head__intro">Review the service, location and approved budget before quoting.</p></div></header>
+      <header className="request-details-head consultant-detail-head"><div className="request-head-info"><span className="request-identifier">Request #{request.id || id}</span><h1>Inspection opportunity</h1><p className="consultant-detail-head__intro">Review the service, location and scope before quoting.</p></div></header>
       <section className="details-card consultant-safe-detail-grid">
         <div><span>Services Required</span><strong>{request.inspectionType || request.serviceType || "Not provided"}</strong></div>
         {request.serviceType === "Other"
@@ -553,7 +553,7 @@ export default function ServiceRequestDetails({ requestId }) {
           {revisingQuoteId===quote.id&&<form className="quote-form-card" onSubmit={e=>submitRevision(e,negotiation)}><h3>Submit revision {latest.revisionNumber+1}</h3><div className="quote-two-grid">{[["totalQuoteUsd","Professional / base fee (USD)"],["attendanceDays","Attendance days"],["travelCost","Travel"],["accommodationCost","Accommodation"],["reportFee","Report fee"],["urgencySurcharge","Urgency surcharge"]].map(([field,label])=><label key={field}>{label}<input type="number" step={field==="attendanceDays"?"1":"0.01"} min={field==="totalQuoteUsd"?"0.01":"0"} required={field==="totalQuoteUsd"} value={quoteForm[field]} onChange={e=>setQuoteForm({...quoteForm,[field]:e.target.value})}/></label>)}</div><label>Cover letter<textarea value={quoteForm.coverLetter} onChange={e=>setQuoteForm({...quoteForm,coverLetter:e.target.value})}/></label><button className="primary-btn">Submit new revision</button><button type="button" className="secondary-btn" onClick={()=>setRevisingQuoteId(null)}>Cancel</button></form>}
         </article>})}
         {showQuoteForm && !ownQuotes.length && <form className="quote-form-card" onSubmit={submitQuotation}><h3>Submit Quotation</h3><div className="quote-two-grid">
-          {[["totalQuoteUsd","Total Quotation (USD)"],["attendanceDays","Attendance Days"],["travelCost","Travel Cost"],["accommodationCost","Accommodation"],["reportFee","Report Fee"],["urgencySurcharge","Urgency Surcharge"]].map(([field,label]) => <label key={field}>{label}<input type="number" min="0" required={field === "totalQuoteUsd"} value={quoteForm[field]} onChange={(event) => setQuoteForm({...quoteForm,[field]:event.target.value})}/></label>)}
+          {[["totalQuoteUsd","Professional / base fee (USD)"],["attendanceDays","Attendance Days"],["travelCost","Travel Cost"],["accommodationCost","Accommodation"],["reportFee","Report Fee"],["urgencySurcharge","Urgency Surcharge"]].map(([field,label]) => <label key={field}>{label}<input type="number" min="0" required={field === "totalQuoteUsd"} value={quoteForm[field]} onChange={(event) => setQuoteForm({...quoteForm,[field]:event.target.value})}/></label>)}
         </div><label>Cover Letter / Notes<textarea value={quoteForm.coverLetter} onChange={(event) => setQuoteForm({...quoteForm,coverLetter:event.target.value})}/></label><div className="quote-actions"><button type="submit" className="primary-btn">Submit Quotation</button><button type="button" className="secondary-btn" onClick={() => setShowQuoteForm(false)}>Cancel</button></div></form>}
       </section>
       {toast && <div className="request-toast" role="status"><strong>{toast}</strong></div>}
@@ -998,11 +998,11 @@ export default function ServiceRequestDetails({ requestId }) {
           {showQuoteForm && canSubmitQuote && (
             <form className="quote-form-card" onSubmit={submitQuotation}>
               <h3>Submit Quotation</h3>
-              <p>Provide a detailed cost breakdown for this service request.</p>
+              <p>Enter your base fee, then any travel, accommodation, report fee and surcharge. These are added to your base fee to give your total.</p>
 
               <div className="quote-two-grid">
                 <div>
-                  <label>Total Quotation (USD)</label>
+                  <label>Professional / base fee (USD)</label>
                   <input
                     value={quoteForm.totalQuoteUsd}
                     onChange={(e) =>
