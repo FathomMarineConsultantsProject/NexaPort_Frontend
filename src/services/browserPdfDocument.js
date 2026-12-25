@@ -1,5 +1,8 @@
 import * as pdfjs from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+// Served from our own site so scanned documents never depend on code from a public CDN.
+import ocrWorkerUrl from 'tesseract.js/dist/worker.min.js?url';
+import ocrCoreUrl from 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js?url';
 import {pdfLines} from '../workers/pdfTextRows.js';
 
 pdfjs.GlobalWorkerOptions.workerSrc=pdfWorkerUrl;
@@ -23,7 +26,7 @@ export async function browserPdfDocument(blob,onProgress){
      canvas.width=Math.ceil(viewport.width);canvas.height=Math.ceil(viewport.height);
      await page.render({canvasContext:canvas.getContext('2d'),viewport}).promise;
      const {createWorker}=await import('tesseract.js');
-     ocrWorker ||= await createWorker('eng',1,{langPath:'/ocr',gzip:false});
+     ocrWorker ||= await createWorker('eng',1,{langPath:'/ocr',gzip:false,workerPath:ocrWorkerUrl,corePath:ocrCoreUrl,workerBlobURL:false});
      const result=await ocrWorker.recognize(canvas);
      lines=String(result.data?.text||'').split(/\r?\n/).map(clean).filter(Boolean).map(text=>({type:'text_line',text,metadata:{extraction:'ocr',fragments:[]},location:{pageNumber}}));
      ocrUsed=true;

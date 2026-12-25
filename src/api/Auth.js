@@ -27,3 +27,5 @@ export const switchUserRole = async (role_id) => {
   const res = await axiosClient.post("/auth/switch-role", { role_id });
   return res.data;
 };
+export const changePassword = async (payload) => (await axiosClient.post("/auth/change-password", payload)).data;
+export const changeEmail = async (payload) => (await axiosClient.post("/auth/change-email", payload)).data;

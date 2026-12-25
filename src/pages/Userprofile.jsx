@@ -2,6 +2,7 @@ import { Anchor, Briefcase, Edit3, LogOut, Save, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getMyProfile, updateMyProfile } from "../api/userApi";
+import SignInSecurity from "../components/auth/SignInSecurity";
 import ConsultantAvatar from "../components/experts/ConsultantAvatar";
 import { cacheConsultantPhoto } from "../utils/consultantPhotoCache";
 import "./UserProfile.css";
@@ -61,6 +62,7 @@ export default function UserProfile() {
     {error && <div className="uprofile-message error" role="alert">{error}</div>}{notice && <div className="uprofile-message success" role="status">{notice}</div>}
     <div className="uprofile-layout"><section className="uprofile-card"><div className="uprofile-card-heading"><h2>{edit ? "Edit Account Details" : "Account Details"}</h2><p>{edit ? "Update the details displayed on your Nexaport account." : "Your identity and contact information."}</p></div>
       {edit ? <form className="uprofile-form" onSubmit={handleSave}><div className="uprofile-form-grid">{editFields.map(([key, label, type]) => <label key={key}>{label}<input type={type} value={form[key]} onChange={(event) => setForm((current) => ({ ...current, [key]: event.target.value }))} autoComplete={key === "full_name" ? "name" : key === "phone" ? "tel" : "off"} /></label>)}</div><div className="uprofile-form-actions"><button type="submit" className="uprofile-save-btn" disabled={saving}><Save size={16} aria-hidden="true" />{saving ? "Saving…" : "Save Changes"}</button><button type="button" className="uprofile-cancel-btn" onClick={() => setEdit(false)}>Cancel</button></div></form> : <dl className="uprofile-rows">{details.map(([label, value]) => <div className="uprofile-row" key={label}><dt>{label}</dt><dd>{value || "Not provided"}</dd></div>)}</dl>}
-    </section><aside className="uprofile-side"><h2>Account Access</h2><p>Signing out ends this session on this device.</p><button type="button" className="uprofile-logout-btn" onClick={handleLogout}><LogOut size={17} aria-hidden="true" /> Sign Out</button></aside></div>
+    </section><aside className="uprofile-side"><h2>Account Access</h2><p>Signing out ends this session on this device.</p><button type="button" className="uprofile-logout-btn" onClick={handleLogout}><LogOut size={17} aria-hidden="true" /> Sign Out</button></aside>
+      <SignInSecurity user={user} onEmailChanged={(email) => { const updated = { ...user, email }; setUser(updated); localStorage.setItem("np_user", JSON.stringify(updated)); }} /></div>
   </div></main>;
 }

@@ -34,5 +34,6 @@
 .uprofile-message.error { border-color: var(--np-red-200); background: var(--np-red-50); color: var(--np-red-800); }
 .uprofile-message.success { background: var(--np-teal-50); color: var(--np-teal-800); }
 .profile-page-wrap :is(button, input):focus-visible { outline: 2px solid var(--np-teal-700); outline-offset: 2px; }
+.uprofile-security-email { margin-top: 32px; }
 @media (max-width: 760px) { .uprofile-layout { grid-template-columns: 1fr; } .uprofile-side { order: 2; } }
 @media (max-width: 540px) { .uprofile-head { flex-wrap: wrap; } .uprofile-edit-btn { width: 100%; } .uprofile-form-grid, .uprofile-row { grid-template-columns: 1fr; } .uprofile-row { gap: 4px; } .uprofile-form-actions > button { flex: 1; } }

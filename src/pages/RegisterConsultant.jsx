@@ -452,8 +452,8 @@ export default function RegisterConsultant({ accountLinked = false }) {
     if (!/^\S+@\S+\.\S+$/.test(formData.email.trim())) {
       nextErrors.email = "Enter a valid email.";
     }
-    if (!accountLinked && formData.password && formData.password.length < 6) {
-      nextErrors.password = "Password must be at least 6 characters.";
+    if (!accountLinked && formData.password && (formData.password.length < 8 || !/[A-Za-z]/.test(formData.password) || !/\d/.test(formData.password))) {
+      nextErrors.password = "Use at least 8 characters with letters and numbers.";
     }
     if (
       !accountLinked && formData.password &&
